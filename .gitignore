@@ -1,0 +1,33 @@
+# Secretos y credenciales
+.env
+.env.*
+!.env.example
+*.tfvars
+!*.tfvars.example
+*.pem
+*accessKeys*.csv
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl.bak
+crash.log
+infra/build/
+
+# Datos (los insumos del docente no se versionan)
+data/
+*.pgdump
+*.xlsx
+*.jsonl
+
+# Python
+__pycache__/
+.venv/
+*.pyc
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+.vercel/
