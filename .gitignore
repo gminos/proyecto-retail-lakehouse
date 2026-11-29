@@ -16,7 +16,7 @@ crash.log
 infra/build/
 
 # Datos (los insumos del docente no se versionan)
-data/
+/data/
 *.pgdump
 *.xlsx
 *.jsonl
