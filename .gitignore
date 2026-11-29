@@ -31,3 +31,6 @@ node_modules/
 .next/
 out/
 .vercel/
+
+# Evidencias de ejecución (logs y conteos crudos): se quedan en local
+docs/evidencias/

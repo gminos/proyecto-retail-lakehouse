@@ -39,27 +39,26 @@ if fecha == "auto":
 url = boto3.client("secretsmanager").get_secret_value(SecretId=args["secret_name"])["SecretString"].strip()
 u = urlparse(url)
 host, port, db = u.hostname, u.port or 5432, u.path.lstrip("/")
-endpoint_id = host.split(".")[0].replace("-pooler", "")
-# options=endpoint=... ayuda a clientes JDBC sin SNI a llegar al endpoint correcto de Neon
-jdbc_url = f"jdbc:postgresql://{host}:{port}/{db}?sslmode=require&options=endpoint%3D{endpoint_id}"
-user, password = unquote(u.username), unquote(u.password)
+# Se lee con el lector JDBC de Spark y no con create_dynamic_frame: el conector de Glue
+# le pega "?OpenSourceSubProtocolOverride=true" a la URL y rompe el sslmode de Neon.
+# El driver 42.7 envía SNI, así que Neon identifica el endpoint por el host.
+jdbc_url = f"jdbc:postgresql://{host}:{port}/{db}?sslmode=require"
+props = {
+    "user": unquote(u.username),
+    "password": unquote(u.password),
+    "driver": "org.postgresql.Driver",
+    "fetchsize": "10000",
+}
 
-# Tablas grandes: lectura paralela por hash de una columna numérica
-HASH_COL = {"factura": "numero", "detalle_factura": "numero", "pago_factura": "numero"}
+# Tablas grandes: lectura paralela en 8 particiones por módulo de una columna bigint
+PARTICION_COL = {"factura": "numero", "detalle_factura": "numero", "pago_factura": "numero"}
+N_PARTICIONES = 8
 
 resumen = []
 for tabla in [t.strip() for t in args["entidades"].split(",") if t.strip()]:
-    opts = {
-        "url": jdbc_url,
-        "user": user,
-        "password": password,
-        "dbtable": f"retail.{tabla}",
-    }
-    if tabla in HASH_COL:
-        opts["hashexpression"] = HASH_COL[tabla]
-        opts["hashpartitions"] = "8"
-
-    df = glue.create_dynamic_frame.from_options(connection_type="postgresql", connection_options=opts).toDF()
+    col = PARTICION_COL.get(tabla)
+    predicados = [f"mod({col}, {N_PARTICIONES}) = {i}" for i in range(N_PARTICIONES)] if col else None
+    df = spark.read.jdbc(jdbc_url, f"retail.{tabla}", predicates=predicados, properties=props)
 
     destino = f"s3://{args['bucket']}/landing/{tabla}/fuente=neon/fecha_ingesta={fecha}/"
     (
