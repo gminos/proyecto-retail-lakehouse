@@ -22,6 +22,9 @@ export interface Tienda {
   municipio: string;
   departamento: string;
   region: string;
+  /** Casco urbano del municipio según DIVIPOLA (para el mapa, si la tienda no trae coordenadas). */
+  latitud_municipio: number | null;
+  longitud_municipio: number | null;
   latitud: number | null;
   longitud: number | null;
   area_venta_m2: number | null;

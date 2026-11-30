@@ -20,7 +20,7 @@ No hace falta acceso a Neon ni a AWS para usarlos. No se editan a mano: si cambi
 
 | Archivo | Grano (una fila por…) | Campos |
 |---|---|---|
-| `tiendas.json` | tienda (150) | `cod_tienda, nombre, formato (SUPER/HIPER/EXPRESS), cod_zona, zona, cod_municipio_dane, municipio, departamento, region, latitud, longitud, area_venta_m2, estado (A activa / C cerrada / R remodelación), fecha_apertura, fecha_cierre` |
+| `tiendas.json` | tienda (150) | `cod_tienda, nombre, formato (SUPER/HIPER/EXPRESS), cod_zona, zona, cod_municipio_dane, municipio, departamento, region, latitud, longitud, latitud_municipio, longitud_municipio (casco urbano DIVIPOLA), area_venta_m2, estado (A activa / C cerrada / R remodelación), fecha_apertura, fecha_cierre` |
 | `ventas_tienda_mes_canal.json` | tienda × mes × canal | `cod_tienda, mes, cod_canal, venta_total, venta_neta, facturas, unidades` |
 | `pagos_tienda_mes_medio.json` | tienda × mes × medio de pago | `cod_tienda, mes, cod_medio_pago, valor, pagos` |
 | `ventas_dia_hora.json` | formato × día × hora × festivo | `formato, dia_semana, hora (0–23), es_festivo, venta_neta, facturas, dias_calendario` |
