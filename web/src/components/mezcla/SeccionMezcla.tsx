@@ -5,7 +5,8 @@ import { Cargando } from "@/components/estado/Cargando";
 import { ErrorDatos } from "@/components/estado/ErrorDatos";
 import type { FiltrosTablero } from "@/lib/datos/filtros";
 import { useDatos } from "@/lib/datos/useDatos";
-import { formatoPesos, formatoPesosCompacto, formatoPorcentaje } from "@/lib/formato";
+import { BarrasHorizontales } from "@/components/graficos/BarrasHorizontales";
+import { formatoPesosCompacto, formatoPorcentaje } from "@/lib/formato";
 import { mezclaCanales, participacionPagos } from "./agregados";
 import { COLOR_SERIE, MezclaCanalesGrafico } from "./MezclaCanalesGrafico";
 
@@ -139,34 +140,7 @@ export function SeccionMezcla({ filtros = SIN_FILTROS }: SeccionMezclaProps) {
 }
 
 function BarrasPago({ filas }: { filas: ReturnType<typeof participacionPagos> }) {
-  const maximo = filas[0]?.participacion ?? 0;
-  return (
-    <ul className="flex flex-col gap-2.5">
-      {filas.map((f) => (
-        <li key={f.clave} title={`${f.nombre}: ${formatoPesos(f.valor)}`}>
-          <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
-            <span className="min-w-0 truncate">
-              {f.nombre}
-              {f.tipo && <span className="ml-1.5 text-xs text-zinc-500 dark:text-zinc-400">{f.tipo.toLowerCase()}</span>}
-            </span>
-            <span className="shrink-0 tabular-nums">
-              {formatoPorcentaje(f.participacion)}
-              <span className="ml-2 text-xs text-zinc-500 dark:text-zinc-400">{formatoPesosCompacto(f.valor)}</span>
-            </span>
-          </div>
-          <div className="h-2 rounded-full bg-zinc-100 dark:bg-zinc-800">
-            <div
-              className="h-full rounded-full"
-              style={{
-                width: `${maximo > 0 ? (f.participacion / maximo) * 100 : 0}%`,
-                background: "var(--serie-1)",
-              }}
-            />
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
+  return <BarrasHorizontales filas={filas.map((f) => ({ ...f, detalle: f.tipo?.toLowerCase() }))} />;
 }
 
 function SinDatos() {
