@@ -1,5 +1,6 @@
 import { ResumenDatos } from "@/components/ResumenDatos";
 import { SeccionMapa } from "@/components/mapa/SeccionMapa";
+import { SeccionDiaHora } from "@/components/dia-hora/SeccionDiaHora";
 import { SeccionMezcla } from "@/components/mezcla/SeccionMezcla";
 
 export default function Home() {
@@ -15,6 +16,7 @@ export default function Home() {
       <ResumenDatos />
       <SeccionMapa />
       <SeccionMezcla />
+      <SeccionDiaHora />
     </main>
   );
 }
