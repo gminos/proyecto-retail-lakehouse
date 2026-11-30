@@ -1,5 +1,6 @@
 import { BarraFiltros } from "@/components/layout/BarraFiltros";
 import { SeccionKpis } from "@/components/kpis/SeccionKpis";
+import { SeccionCategorias } from "@/components/categorias/SeccionCategorias";
 import { SeccionDiaHora } from "@/components/dia-hora/SeccionDiaHora";
 import { SeccionMapa } from "@/components/mapa/SeccionMapa";
 import { SeccionMezcla } from "@/components/mezcla/SeccionMezcla";
@@ -40,6 +41,9 @@ export default function Home() {
         </div>
         <div className="min-w-0 lg:col-span-2">
           <SeccionDiaHora />
+        </div>
+        <div className="min-w-0 lg:col-span-2">
+          <SeccionCategorias />
         </div>
       </main>
 
