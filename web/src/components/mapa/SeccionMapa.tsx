@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { Cargando } from "@/components/estado/Cargando";
 import { ErrorDatos } from "@/components/estado/ErrorDatos";
 import type { FiltrosTablero } from "@/lib/datos/filtros";
+import { useFiltros } from "@/lib/datos/FiltrosContexto";
 import { useDatos } from "@/lib/datos/useDatos";
 import { colorCalor, formatoPesosCompacto } from "@/lib/formato";
 import { matrizDepartamentoMes, ventaPorMunicipio } from "./agregados";
@@ -20,9 +21,10 @@ interface SeccionMapaProps {
 }
 
 /** Mapa de venta neta por municipio y matriz departamento × mes (issue #7). */
-const SIN_FILTROS: FiltrosTablero = {};
-
-export function SeccionMapa({ filtros = SIN_FILTROS }: SeccionMapaProps) {
+export function SeccionMapa({ filtros: filtrosProp }: SeccionMapaProps) {
+  // Por defecto usa los filtros de la barra (useFiltros); la prop permite fijarlos a mano.
+  const { filtros: filtrosGlobales } = useFiltros();
+  const filtros = filtrosProp ?? filtrosGlobales;
   const ventas = useDatos("ventas_tienda_mes_canal");
   const tiendas = useDatos("tiendas");
 

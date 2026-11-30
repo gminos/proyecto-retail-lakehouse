@@ -4,20 +4,22 @@ import { useMemo, useState } from "react";
 import { Cargando } from "@/components/estado/Cargando";
 import { ErrorDatos } from "@/components/estado/ErrorDatos";
 import type { FiltrosTablero } from "@/lib/datos/filtros";
+import { useFiltros } from "@/lib/datos/FiltrosContexto";
 import { useDatos } from "@/lib/datos/useDatos";
 import { BarrasHorizontales } from "@/components/graficos/BarrasHorizontales";
 import { formatoPesosCompacto, formatoPorcentaje } from "@/lib/formato";
 import { mezclaCanales, participacionPagos } from "./agregados";
 import { COLOR_SERIE, MezclaCanalesGrafico } from "./MezclaCanalesGrafico";
 
-const SIN_FILTROS: FiltrosTablero = {};
-
 interface SeccionMezclaProps {
   filtros?: FiltrosTablero;
 }
 
 /** Mezcla de canales en la venta neta y de medios de pago en lo pagado (issue #8). */
-export function SeccionMezcla({ filtros = SIN_FILTROS }: SeccionMezclaProps) {
+export function SeccionMezcla({ filtros: filtrosProp }: SeccionMezclaProps) {
+  // Por defecto usa los filtros de la barra (useFiltros); la prop permite fijarlos a mano.
+  const { filtros: filtrosGlobales } = useFiltros();
+  const filtros = filtrosProp ?? filtrosGlobales;
   const ventas = useDatos("ventas_tienda_mes_canal");
   const pagos = useDatos("pagos_tienda_mes_medio");
   const tiendas = useDatos("tiendas");

@@ -5,11 +5,11 @@ import { Cargando } from "@/components/estado/Cargando";
 import { ErrorDatos } from "@/components/estado/ErrorDatos";
 import { BarrasHorizontales } from "@/components/graficos/BarrasHorizontales";
 import type { FiltrosTablero } from "@/lib/datos/filtros";
+import { useFiltros } from "@/lib/datos/FiltrosContexto";
 import { useDatos } from "@/lib/datos/useDatos";
 import { formatoPesosCompacto, formatoPorcentaje } from "@/lib/formato";
 import { resumenMarcas, TOP, topCategorias } from "./agregados";
 
-const SIN_FILTROS: FiltrosTablero = {};
 const COLOR_PROPIA = "var(--serie-2)";
 const COLOR_OTRA = "var(--serie-1)";
 
@@ -18,7 +18,10 @@ interface SeccionCategoriasProps {
 }
 
 /** Top de categorías y marcas por venta neta, y % de marca propia (issue #10). */
-export function SeccionCategorias({ filtros = SIN_FILTROS }: SeccionCategoriasProps) {
+export function SeccionCategorias({ filtros: filtrosProp }: SeccionCategoriasProps) {
+  // Por defecto usa los filtros de la barra (useFiltros); la prop permite fijarlos a mano.
+  const { filtros: filtrosGlobales } = useFiltros();
+  const filtros = filtrosProp ?? filtrosGlobales;
   const categorias = useDatos("ventas_categoria_mes");
   const marcas = useDatos("ventas_marca_mes");
   const [porPadre, setPorPadre] = useState(false);
