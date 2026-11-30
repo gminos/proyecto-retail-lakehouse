@@ -7,22 +7,24 @@ una cadena ficticia de 150 tiendas en 62 municipios de Colombia.
 Neon (modelo estrella) → API Gateway + Lambda → tablero web (Next.js en Vercel).
 Orquestación con Step Functions e infraestructura con Terraform.
 
+**Tablero:** https://ceiba-tablero.vercel.app (prototipo del Avance 1 con datos de ejemplo).
+
 ## Estructura
 ```
 infra/            Terraform (módulos storage, security, catalog, etl, observability)
 etl/glue_jobs/    Jobs PySpark de Glue (extract_neon, to_bronze)
-scripts/          Restore de Neon, conversión de catálogos .xlsx, carga full
+scripts/          Restore de Neon, conversión de catálogos .xlsx, carga full, datos de ejemplo del tablero
 docs/             Consultas de validación en Athena
-web/              Tablero (en construcción)
+web/              Tablero Next.js (desplegado en Vercel con Root Directory = web)
 ```
 
 ## Cómo reproducir
 1. `cp .env.example .env` y completar los valores (el archivo `.env` nunca se sube a Git).
 2. Restaurar la base: `./scripts/restore_neon.sh`
 3. Infraestructura: `set -a; source .env; set +a; terraform -chdir=infra init && terraform -chdir=infra apply`
-4. Carga full: `./scripts/carga_full.sh` (con Glue en AWS).
-   Mientras Glue esté bloqueado, los mismos jobs corren en local con la imagen Docker oficial de Glue 5.0
-   (`public.ecr.aws/glue/aws-glue-libs:5`), leyendo de Neon y escribiendo directo en S3:
+4. Carga full con Glue en AWS: `./scripts/carga_full.sh` (catálogos → `extract_neon` → `to_bronze` → crawlers).
+   Para desarrollar sin gastar corridas de AWS, los mismos jobs corren en local con la imagen Docker oficial
+   de Glue 5.0 (`public.ecr.aws/glue/aws-glue-libs:5`), leyendo de Neon y escribiendo directo en S3:
    ```bash
    scripts/glue_local.sh extract_neon
    scripts/glue_local.sh to_bronze
@@ -30,7 +32,9 @@ web/              Tablero (en construcción)
    ```
    Los catálogos se suben antes con `scripts/upload_catalogos.py`.
 5. Validar en Athena: `docs/consultas_athena.sql`
-6. Al sustentar: `terraform -chdir=infra destroy`
+6. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
+   regeneran desde Neon con `scripts/generar_mock.py`.
+7. Al sustentar: `terraform -chdir=infra destroy`
 
 ## Decisiones
 - **Región `us-east-2`:** la cuenta AWS (plan gratuito con "Projects") solo permite crear recursos en esa región.
@@ -42,13 +46,17 @@ web/              Tablero (en construcción)
 
 ## Estado (Avance 1)
 - [x] Base restaurada en Neon (623 MB, conteos idénticos al LEEME del docente)
-- [~] Terraform aplicado: storage, security, catalog, observability y scripts de ETL. Faltan los jobs y crawlers
-  de Glue: la cuenta tiene AWS Glue bloqueado (`AccessDeniedException: Account ... is denied access`),
-  caso abierto con AWS Support
-- [x] Carga full a landing y bronze, con los jobs de Glue en Docker local (ver "Cómo reproducir")
-- [ ] Prototipo del tablero
+- [x] Terraform aplicado: storage, security, catalog (bases, crawlers y workgroup de Athena), etl y observability
+- [x] Carga full a landing y bronze con los jobs de Glue en AWS (Glue 5.0, G.1X, 2 workers) y tablas
+  registradas por los crawlers
+- [x] Prototipo del tablero con datos de ejemplo: https://ceiba-tablero.vercel.app
 
-### Conteos por capa (carga full, 29-nov-2026)
+**Bloqueo de Glue (27–30 nov):** la cuenta nueva devolvía `AccessDeniedException: Account ... is denied access`
+al crear jobs y crawlers, aunque el usuario es administrador. AWS Support lo habilitó el 30-nov. Mientras tanto
+la carga se hizo con los mismos jobs en la imagen Docker de Glue (`scripts/glue_local.sh`); luego se repitió en
+AWS sobre las mismas particiones y los conteos no cambiaron.
+
+### Conteos por capa (carga full, validados en Athena el 30-nov-2026)
 | Entidad | Neon | Landing (CSV) | Bronze (Parquet) |
 |---|---:|---:|---:|
 | factura | 648.246 | 648.246 | 648.246 |
@@ -75,3 +83,14 @@ web/              Tablero (en construcción)
 Bronze guarda todo como texto y agrega `_origen`, `_fuente`, `_lote`, `_fecha_ingesta` y `_hash_registro`
 (sin nulos). Layout en S3: `landing/<entidad>/fuente=<f>/fecha_ingesta=AAAA-MM-DD/` y
 `bronze/<entidad>/fuente=<f>/lote=<lote>/`.
+
+### Hallazgos en los datos
+- **Venta muy concentrada:** un solo producto, la *Plancha Finoprado Plus* (SKU 1522370, ~$230.000 la unidad),
+  aparece en 208.011 líneas de factura y suma el **64 %** de toda la venta. Por eso la categoría
+  "Pequeños electrodomésticos" es el 74,5 % de la venta neta y la marca Finoprado Plus el 65,8 %. El total de las
+  líneas cuadra con el de las facturas: viene así en la base del docente.
+- **Ninguna tienda alcanza su meta:** comparando la venta neta (sin IVA) con `metas_venta`, el cumplimiento de
+  cada tienda va de 79,2 % a 82,2 % (80,5 % global). Con la venta con IVA quedaría entre 92,8 % y 96,2 %. El
+  tablero usa venta neta, igual que el resto de indicadores.
+- **Calidad de catálogos:** `metas_venta` trae la tienda BOG025, que no existe en Neon; DIVIPOLA trae el código
+  DANE sin el cero inicial (5001); la tienda LOR001 (Lorica) no tiene coordenadas. Se corrigen en silver.
