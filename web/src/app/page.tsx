@@ -1,4 +1,5 @@
 import { ResumenDatos } from "@/components/ResumenDatos";
+import { SeccionMapa } from "@/components/mapa/SeccionMapa";
 
 export default function Home() {
   return (
@@ -11,6 +12,7 @@ export default function Home() {
         gráficas de ventas de las 150 tiendas.
       </p>
       <ResumenDatos />
+      <SeccionMapa />
     </main>
   );
 }

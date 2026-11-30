@@ -104,6 +104,10 @@ def main():
             t["municipio"] = geo.get("nombre_municipio")
             t["departamento"] = geo.get("nombre_departamento")
             t["region"] = geo.get("region")
+            # Casco urbano del municipio: el mapa lo usa si ninguna tienda del municipio
+            # trae coordenadas (p. ej. Lorica, cuya única tienda LOR001 no las tiene).
+            t["latitud_municipio"] = float(geo["latitud"]) if geo.get("latitud") else None
+            t["longitud_municipio"] = float(geo["longitud"]) if geo.get("longitud") else None
         guardar("tiendas", tiendas)
 
         # ---- Ventas: tienda x mes x canal ----
