@@ -5,12 +5,12 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { Cargando } from "@/components/estado/Cargando";
 import { ErrorDatos } from "@/components/estado/ErrorDatos";
 import type { FiltrosTablero } from "@/lib/datos/filtros";
+import { useFiltros } from "@/lib/datos/FiltrosContexto";
 import type { FormatoTienda } from "@/lib/datos/tipos";
 import { useDatos } from "@/lib/datos/useDatos";
 import { colorCalor, formatoPesos, formatoPesosCompacto } from "@/lib/formato";
 import { DIAS, HORAS, matrizDiaHora, maximoPromedio, perfilPorHora, type MatrizDiaHora } from "./agregados";
 
-const SIN_FILTROS: FiltrosTablero = {};
 const FORMATOS: { valor: FormatoTienda | null; texto: string }[] = [
   { valor: null, texto: "Todos" },
   { valor: "SUPER", texto: "Súper" },
@@ -23,7 +23,10 @@ interface SeccionDiaHoraProps {
 }
 
 /** Venta promedio por día de la semana × hora, días normales vs festivos (issue #9). */
-export function SeccionDiaHora({ filtros = SIN_FILTROS }: SeccionDiaHoraProps) {
+export function SeccionDiaHora({ filtros: filtrosProp }: SeccionDiaHoraProps) {
+  // Por defecto usa los filtros de la barra (useFiltros); la prop permite fijarlos a mano.
+  const { filtros: filtrosGlobales } = useFiltros();
+  const filtros = filtrosProp ?? filtrosGlobales;
   const { datos, error, reintentar } = useDatos("ventas_dia_hora");
   const [festivo, setFestivo] = useState(false);
   // El formato arranca con el filtro global y se puede cambiar aquí; si el global cambia, manda.
