@@ -1,3 +1,5 @@
+import { ResumenDatos } from "@/components/ResumenDatos";
+
 export default function Home() {
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 px-4 py-12 sm:px-8">
@@ -8,6 +10,7 @@ export default function Home() {
         Tablero en construcción. Aquí irán los filtros, los KPIs y las
         gráficas de ventas de las 150 tiendas.
       </p>
+      <ResumenDatos />
     </main>
   );
 }
