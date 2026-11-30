@@ -3,6 +3,12 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  /* Paleta categórica para series (canales, etc.): orden fijo, validada contra daltonismo.
+     Un color sigue a la entidad, no a su posición en el ranking. */
+  --serie-1: #2a78d6;
+  --serie-2: #eb6834;
+  --serie-3: #1baf7a;
+  --serie-4: #eda100;
 }
 
 @theme inline {
@@ -16,6 +22,10 @@
   :root {
     --background: #0a0a0a;
     --foreground: #ededed;
+    --serie-1: #3987e5;
+    --serie-2: #d95926;
+    --serie-3: #199e70;
+    --serie-4: #c98500;
   }
 }
 

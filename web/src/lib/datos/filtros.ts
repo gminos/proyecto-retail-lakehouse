@@ -31,6 +31,23 @@ export function tiendaPasa(tienda: Tienda, filtros: FiltrosTablero): boolean {
 }
 
 /**
+ * Filtro para archivos por tienda × mes que no traen canal (p. ej. pagos): aplica periodo,
+ * zona, departamento y formato. El filtro de canal se ignora; la sección debe indicarlo en la UI.
+ */
+export function filtrarPorTiendaYPeriodo<T extends { cod_tienda: string; mes: Mes }>(
+  filas: T[],
+  tiendas: Tienda[],
+  filtros: FiltrosTablero,
+): T[] {
+  const porCodigo = new Map(tiendas.map((t) => [t.cod_tienda, t]));
+  return filas.filter((f) => {
+    if (!enPeriodo(f.mes, filtros)) return false;
+    const tienda = porCodigo.get(f.cod_tienda);
+    return tienda !== undefined && tiendaPasa(tienda, filtros);
+  });
+}
+
+/**
  * Aplica periodo y canal sobre las ventas, y zona/departamento/formato uniendo con tiendas
  * por `cod_tienda` (README de los datos, sección "Filtros"). Devuelve cada venta con su tienda.
  */
