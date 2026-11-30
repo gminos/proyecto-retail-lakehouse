@@ -1,5 +1,5 @@
 import { BarraFiltros } from "@/components/layout/BarraFiltros";
-import { ResumenDatos } from "@/components/ResumenDatos";
+import { SeccionKpis } from "@/components/kpis/SeccionKpis";
 import { SeccionDiaHora } from "@/components/dia-hora/SeccionDiaHora";
 import { SeccionMapa } from "@/components/mapa/SeccionMapa";
 import { SeccionMezcla } from "@/components/mezcla/SeccionMezcla";
@@ -28,8 +28,10 @@ export default function Home() {
 
       {/* Grilla de secciones: una columna en móvil, dos en pantallas grandes (<Seccion ancha> ocupa ambas). */}
       <main className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 content-start gap-4 px-4 py-6 sm:px-8 lg:grid-cols-2">
-        <ResumenDatos />
         {/* Secciones anchas: ocupan las dos columnas en pantallas grandes. */}
+        <div className="min-w-0 lg:col-span-2">
+          <SeccionKpis />
+        </div>
         <div className="min-w-0 lg:col-span-2">
           <SeccionMapa />
         </div>
