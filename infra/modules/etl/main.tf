@@ -7,6 +7,8 @@ variable "entidades_neon" { type = list(string) }
 variable "entidades_catalogo" { type = list(string) }
 
 locals {
+  # Las llaves son los nombres de los archivos .py (snake_case, convención de Python).
+  # En AWS el job se llama con guiones (convención de nombres de recursos): ceiba-extract-neon.
   scripts_dir = "${path.root}/../etl/glue_jobs"
   jobs = {
     extract_neon = {
@@ -39,7 +41,7 @@ resource "aws_s3_object" "script" {
 
 resource "aws_glue_job" "this" {
   for_each          = local.jobs
-  name              = "${var.project}-${each.key}"
+  name              = "${var.project}-${replace(each.key, "_", "-")}"
   description       = each.value.descripcion
   role_arn          = var.glue_role_arn
   glue_version      = "5.0"

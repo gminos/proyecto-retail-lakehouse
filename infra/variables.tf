@@ -9,12 +9,6 @@ variable "project" {
   default     = "ceiba"
 }
 
-variable "neon_oltp_url" {
-  description = "Cadena de conexión del Neon OLTP (proyecto 1). Se pasa por TF_VAR_neon_oltp_url."
-  type        = string
-  sensitive   = true
-}
-
 variable "alert_email" {
   description = "Correo que recibe las alertas de presupuesto. Se pasa por TF_VAR_alert_email."
   type        = string

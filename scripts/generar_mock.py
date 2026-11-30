@@ -12,22 +12,30 @@ Reglas:
   - venta_neta  = venta_total - IVA.
   - Códigos DANE a 5 dígitos con cero inicial (DIVIPOLA los trae como número).
 
-Uso (necesita NEON_OLTP_URL y DRIVE_DIR del .env):
+Conexión: rol de solo lectura ceiba_lector, leído de Secrets Manager (el mismo secreto del job
+ceiba-extract-neon; ver scripts/configurar_lector_neon.sh). DRIVE_DIR sale del .env.
+
+Uso:
   set -a; source .env; set +a
-  uv run --no-project --with "psycopg[binary]" --with openpyxl python scripts/generar_mock.py
+  uv run --no-project --with "psycopg[binary]" --with openpyxl --with boto3 python scripts/generar_mock.py
 """
 import csv
 import io
 import json
+import logging
 import os
+import subprocess
 import sys
 from collections import Counter
 from datetime import date, datetime, timedelta, time
 from decimal import Decimal
 from pathlib import Path
 
+import boto3
 import psycopg
 from psycopg.rows import dict_row
+
+logger = logging.getLogger("ceiba.generar_mock")
 
 sys.path.insert(0, str(Path(__file__).parent))
 from upload_catalogos import xlsx_a_csv  # noqa: E402  (misma conversión que va a landing)
@@ -64,7 +72,7 @@ def guardar(nombre: str, filas: list[dict]):
     filas = [{k: limpio(k, v) for k, v in f.items()} for f in filas]
     ruta = SALIDA / f"{nombre}.json"
     ruta.write_text(json.dumps(filas, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"{ruta.relative_to(RAIZ)}: {len(filas)} filas, {ruta.stat().st_size / 1024:.0f} KB")
+    logger.info("%s: %d filas, %.0f KB", ruta.relative_to(RAIZ), len(filas), ruta.stat().st_size / 1024)
 
 
 def consulta(cur, sql: str, params=None) -> list[dict]:
@@ -72,9 +80,19 @@ def consulta(cur, sql: str, params=None) -> list[dict]:
     return cur.fetchall()
 
 
+def leer_conexion() -> dict:
+    """Conexión de solo lectura desde Secrets Manager (nombre del secreto en el output de Terraform)."""
+    nombre = os.environ.get("NEON_SECRET_NAME") or subprocess.run(
+        ["terraform", f"-chdir={RAIZ / 'infra'}", "output", "-raw", "neon_secret_name"],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    valor = boto3.client("secretsmanager").get_secret_value(SecretId=nombre)["SecretString"]
+    return json.loads(valor)
+
+
 def main():
     SALIDA.mkdir(parents=True, exist_ok=True)
-    url = os.environ.get("NEON_OLTP_URL") or sys.exit("Falta NEON_OLTP_URL (.env)")
+    conexion = leer_conexion()
 
     # ---- Catálogos del Drive ----
     divipola = {r["codigo_municipio"].zfill(5): r for r in catalogo("divipola_geografia")}
@@ -89,7 +107,11 @@ def main():
                               "mes": f"20{col[4:6]}-{MESES[col[:3]]:02d}",
                               "meta": int(float(valor))})
 
-    with psycopg.connect(url, row_factory=dict_row) as con, con.cursor() as cur:
+    with psycopg.connect(
+        host=conexion["host"], port=conexion.get("port", 5432), dbname=conexion["dbname"],
+        user=conexion["username"], password=conexion["password"],
+        sslmode=conexion.get("sslmode", "require"), row_factory=dict_row,
+    ) as con, con.cursor() as cur:
         cur.execute(f"set time zone '{TZ}'")
 
         # ---- Dimensión tienda (con municipio, departamento y región de DIVIPOLA) ----
@@ -191,4 +213,5 @@ def main():
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     main()

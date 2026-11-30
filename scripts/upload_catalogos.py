@@ -13,6 +13,7 @@ Uso:
 """
 import csv
 import io
+import logging
 import os
 import re
 import sys
@@ -23,6 +24,8 @@ from zoneinfo import ZoneInfo
 
 import boto3
 import openpyxl
+
+logger = logging.getLogger("ceiba.upload_catalogos")
 
 CATALOGOS = ["divipola_geografia", "festivos_colombia", "metas_venta"]
 
@@ -73,8 +76,9 @@ def main():
         contenido, n = xlsx_a_csv(ruta)
         key = f"landing/{nombre}/fuente=drive/fecha_ingesta={fecha}/{nombre}.csv"
         s3.put_object(Bucket=bucket, Key=key, Body=contenido.encode("utf-8"), ContentType="text/csv")
-        print(f"{nombre}: {n} filas -> s3://{bucket}/{key}")
+        logger.info("%s: %d filas -> s3://%s/%s", nombre, n, bucket, key)
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     main()

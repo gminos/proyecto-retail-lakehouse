@@ -20,20 +20,20 @@ NEON="factura,detalle_factura,pago_factura,cliente,tienda,horario_tienda,caja,pr
 
 declare -A A=([--bucket]=$BUCKET [--fecha_ingesta]=$FECHA [--entidades]=$NEON)
 case $JOB in
-  extract_neon) A[--secret_name]=ceiba/neon_oltp ;;
+  extract_neon) A[--secret_name]=$(terraform -chdir=infra output -raw neon_secret_name) ;;
   to_bronze)    A[--fuente]=neon; A[--lote]=full_inicial ;;
   *) echo "job desconocido: $JOB" >&2; exit 1 ;;
 esac
 while (($#)); do A[$1]=$2; shift 2; done
 
-ARGS=(--JOB_NAME "ceiba-${JOB}-local")
+ARGS=(--JOB_NAME "ceiba-${JOB//_/-}-local")
 for k in "${!A[@]}"; do ARGS+=("$k" "${A[$k]}"); done
 
 # Credenciales como variables de entorno (el usuario hadoop del contenedor no puede leer ~/.aws).
 # Se pasan por nombre, así no quedan en la línea de comandos ni en el historial.
 eval "$(aws configure export-credentials --format env)"
 
-docker run --rm --name "ceiba-glue-${JOB}" \
+docker run --rm --name "ceiba-glue-${JOB//_/-}" \
   -v "$PWD/etl/glue_jobs:/home/hadoop/workspace/jobs:ro" \
   -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \
   -e AWS_REGION=us-east-2 -e AWS_DEFAULT_REGION=us-east-2 \
