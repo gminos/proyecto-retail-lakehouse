@@ -1,5 +1,6 @@
 import { BarraFiltros } from "@/components/layout/BarraFiltros";
 import { SeccionKpis } from "@/components/kpis/SeccionKpis";
+import { SeccionRanking } from "@/components/ranking/SeccionRanking";
 import { SeccionCategorias } from "@/components/categorias/SeccionCategorias";
 import { SeccionDiaHora } from "@/components/dia-hora/SeccionDiaHora";
 import { SeccionMapa } from "@/components/mapa/SeccionMapa";
@@ -32,6 +33,9 @@ export default function Home() {
         {/* Secciones anchas: ocupan las dos columnas en pantallas grandes. */}
         <div className="min-w-0 lg:col-span-2">
           <SeccionKpis />
+        </div>
+        <div className="min-w-0 lg:col-span-2">
+          <SeccionRanking />
         </div>
         <div className="min-w-0 lg:col-span-2">
           <SeccionMapa />
