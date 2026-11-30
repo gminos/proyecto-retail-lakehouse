@@ -1,16 +1,39 @@
 import { ResumenDatos } from "@/components/ResumenDatos";
+import { BarraFiltros } from "@/components/layout/BarraFiltros";
+import { FiltrosProvider } from "@/lib/datos/FiltrosContexto";
+import { MES_FIN, nombreMes } from "@/lib/datos/periodo";
 
 export default function Home() {
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 px-4 py-12 sm:px-8">
-      <h1 className="text-3xl font-semibold tracking-tight">
-        Ceiba · Tablero de ventas
-      </h1>
-      <p className="text-zinc-600 dark:text-zinc-400">
-        Tablero en construcción. Aquí irán los filtros, los KPIs y las
-        gráficas de ventas de las 150 tiendas.
-      </p>
-      <ResumenDatos />
-    </main>
+    <FiltrosProvider>
+      <header className="border-b border-zinc-200 dark:border-zinc-800">
+        <div className="mx-auto flex w-full max-w-7xl flex-col gap-1 px-4 py-6 sm:px-8">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            Ceiba · Tablero de ventas
+          </h1>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            Venta neta de las 150 tiendas de la cadena en Colombia.
+          </p>
+        </div>
+      </header>
+
+      <div className="border-b border-zinc-200 bg-zinc-50/95 backdrop-blur lg:sticky lg:top-0 lg:z-10 dark:border-zinc-800 dark:bg-zinc-950/95">
+        <div className="mx-auto w-full max-w-7xl px-4 py-4 sm:px-8">
+          <BarraFiltros />
+        </div>
+      </div>
+
+      {/* Grilla de secciones: una columna en móvil, dos en pantallas grandes (<Seccion ancha> ocupa ambas). */}
+      <main className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 content-start gap-4 px-4 py-6 sm:px-8 lg:grid-cols-2">
+        <ResumenDatos />
+      </main>
+
+      <footer className="border-t border-zinc-200 dark:border-zinc-800">
+        <div className="mx-auto w-full max-w-7xl px-4 py-4 text-xs text-zinc-600 sm:px-8 dark:text-zinc-400">
+          Datos con corte a {nombreMes(MES_FIN)} · Facturas emitidas, montos en pesos colombianos
+          sin IVA (venta neta).
+        </div>
+      </footer>
+    </FiltrosProvider>
   );
 }
