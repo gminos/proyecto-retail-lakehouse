@@ -21,6 +21,15 @@ export function formatoPesos(valor: number): string {
   return pesos.format(valor);
 }
 
+/** 0.234 → "23,4 %" */
+export function formatoPorcentaje(fraccion: number, decimales = 1): string {
+  return new Intl.NumberFormat("es-CO", {
+    style: "percent",
+    minimumFractionDigits: decimales,
+    maximumFractionDigits: decimales,
+  }).format(fraccion);
+}
+
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
 /** "2025-03" → "mar 25" */
