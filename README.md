@@ -12,7 +12,8 @@ Orquestación con Step Functions e infraestructura con Terraform.
 ## Estructura
 ```
 infra/            Terraform (módulos storage, security, catalog, etl, observability)
-etl/glue_jobs/    Jobs PySpark de Glue (extract_neon, to_bronze)
+etl/glue_jobs/    Jobs PySpark de Glue (extract_neon, to_bronze, to_silver)
+api/              Lambda de la API (GET /ventas/tienda-mes-canal) sobre Neon dw, ver api/README.md
 scripts/          Restore de Neon, conversión de catálogos .xlsx, carga full, datos de ejemplo del tablero
 docs/             Consultas de validación en Athena
 web/              Tablero Next.js (desplegado en Vercel con Root Directory = web)
@@ -55,9 +56,11 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
    Volver a correrlo con los mismos lotes no cambia nada. Las tablas Iceberg se registran solas en `ceiba_silver`
    (no hace falta crawler) y cada corrida deja sus conteos en `ceiba_silver.control_calidad`.
 8. Validar en Athena: `docs/consultas_athena.sql`
-9. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
+9. API sobre Neon dw: rol de solo lectura `ceiba_api` y su secreto con `./scripts/configurar_api_neon_dw.sh`.
+   Código, pruebas y empaquetado de la Lambda en `api/README.md`.
+10. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
    regeneran desde Neon con `scripts/generar_mock.py`.
-10. Al sustentar: `terraform -chdir=infra destroy`
+11. Al sustentar: `terraform -chdir=infra destroy`
 
 ## Decisiones
 - **Región `us-east-2`:** la cuenta AWS (plan gratuito con "Projects") solo permite crear recursos en esa región.
