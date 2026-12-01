@@ -10,6 +10,9 @@ landing (CSV tal cual) -> bronze (Parquet) agregando las columnas de control obl
 
 No limpia ni deduplica: eso es responsabilidad de silver. Todo se conserva como texto.
 
+Bronze solo agrega: cada lote queda en su propia partición lote= y nunca se sobrescribe uno
+anterior. Si alguna entidad ya tiene ese lote, el job falla antes de escribir nada.
+
 Destino: s3://<bucket>/bronze/<entidad>/fuente=<fuente>/lote=<lote>/part-*.parquet
 
 Parámetros: --bucket --fuente (neon|drive|lote_xx) --entidades --fecha_ingesta (YYYY-MM-DD|auto) --lote
@@ -18,6 +21,8 @@ import logging
 import sys
 from datetime import datetime
 from zoneinfo import ZoneInfo
+
+import boto3
 
 from awsglue.context import GlueContext
 from awsglue.job import Job
@@ -48,8 +53,29 @@ if fecha_ingesta == "auto":
 origen = "neon" if fuente == "neon" else "archivo"
 MARCADOR_NULO = "∅"  # marcador para que (a, null) y (null, a) no den el mismo hash
 
+
+
+def particion_existe(ruta_s3: str) -> bool:
+    """True si ya hay al menos un archivo bajo esa ruta de S3."""
+    bucket_s3, _, prefijo = ruta_s3.removeprefix("s3://").partition("/")
+    respuesta = boto3.client("s3").list_objects_v2(Bucket=bucket_s3, Prefix=prefijo, MaxKeys=1)
+    return respuesta.get("KeyCount", 0) > 0
+
+
+entidades = [nombre.strip() for nombre in parametros["entidades"].split(",") if nombre.strip()]
+rutas_destino = {entidad: f"s3://{bucket}/bronze/{entidad}/fuente={fuente}/lote={lote}/" for entidad in entidades}
+
+# Se revisan todas las entidades antes de escribir, para no dejar un lote a medias
+entidades_ya_cargadas = [entidad for entidad, ruta in rutas_destino.items() if particion_existe(ruta)]
+if entidades_ya_cargadas:
+    raise RuntimeError(
+        f"Bronze ya tiene el lote {lote} (fuente={fuente}) para {entidades_ya_cargadas}. "
+        "Bronze no se sobrescribe: usa otro lote o, si de verdad hay que repetirlo, "
+        "borra antes esa partición en S3."
+    )
+
 filas_por_entidad = {}
-for entidad in [nombre.strip() for nombre in parametros["entidades"].split(",") if nombre.strip()]:
+for entidad, ruta_destino in rutas_destino.items():
     ruta_origen = f"s3://{bucket}/landing/{entidad}/fuente={fuente}/fecha_ingesta={fecha_ingesta}/"
     datos_landing = (
         spark.read.option("header", True)
@@ -75,8 +101,7 @@ for entidad in [nombre.strip() for nombre in parametros["entidades"].split(",") 
         )
     )
 
-    ruta_destino = f"s3://{bucket}/bronze/{entidad}/fuente={fuente}/lote={lote}/"
-    datos_bronze.write.mode("overwrite").option("compression", "snappy").parquet(ruta_destino)
+    datos_bronze.write.mode("append").option("compression", "snappy").parquet(ruta_destino)
     filas_escritas = spark.read.parquet(ruta_destino).count()
     filas_por_entidad[entidad] = filas_escritas
     logger.info("%s: %d filas -> %s", entidad, filas_escritas, ruta_destino)

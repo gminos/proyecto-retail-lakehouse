@@ -11,6 +11,10 @@ Parámetros:
                    (rol de solo lectura ceiba_lector, ver scripts/configurar_lector_neon.sh)
   --entidades      tablas separadas por coma
   --fecha_ingesta  YYYY-MM-DD o "auto" (= hoy en hora de Colombia)
+
+Landing solo agrega: cada ingesta queda en su propia partición fecha_ingesta= y nunca se
+sobrescribe una anterior. Si alguna de las tablas ya tiene esa partición, el job falla antes de
+escribir nada. Para repetir una carga a propósito hay que borrar antes esa partición en S3.
 """
 import json
 import logging
@@ -78,13 +82,35 @@ logger.info("Conectando a %s con el rol %s", conexion["host"], conexion["usernam
 # recorrer la tabla completa en cada partición (no hay índice sobre esa expresión) y con 2 workers
 # G.1X solo hay 4 núcleos ejecutando. Para ~620 MB, leer cada tabla una vez es lo más eficiente.
 
-filas_por_tabla = {}
-for tabla in [nombre.strip() for nombre in parametros["entidades"].split(",") if nombre.strip()]:
-    datos_tabla = spark.read.jdbc(jdbc_url, f"retail.{tabla}", properties=propiedades_jdbc)
 
-    ruta_destino = f"s3://{parametros['bucket']}/landing/{tabla}/fuente=neon/fecha_ingesta={fecha_ingesta}/"
+
+def particion_existe(ruta_s3: str) -> bool:
+    """True si ya hay al menos un archivo bajo esa ruta de S3."""
+    bucket, _, prefijo = ruta_s3.removeprefix("s3://").partition("/")
+    respuesta = boto3.client("s3").list_objects_v2(Bucket=bucket, Prefix=prefijo, MaxKeys=1)
+    return respuesta.get("KeyCount", 0) > 0
+
+
+tablas = [nombre.strip() for nombre in parametros["entidades"].split(",") if nombre.strip()]
+rutas_destino = {
+    tabla: f"s3://{parametros['bucket']}/landing/{tabla}/fuente=neon/fecha_ingesta={fecha_ingesta}/"
+    for tabla in tablas
+}
+
+# Se revisan todas las tablas antes de escribir, para no dejar una carga a medias
+tablas_ya_cargadas = [tabla for tabla, ruta in rutas_destino.items() if particion_existe(ruta)]
+if tablas_ya_cargadas:
+    raise RuntimeError(
+        f"Landing ya tiene la partición fecha_ingesta={fecha_ingesta} para {tablas_ya_cargadas}. "
+        "Landing no se sobrescribe: usa otra fecha o, si de verdad hay que repetir la carga, "
+        "borra antes esa partición en S3."
+    )
+
+filas_por_tabla = {}
+for tabla, ruta_destino in rutas_destino.items():
+    datos_tabla = spark.read.jdbc(jdbc_url, f"retail.{tabla}", properties=propiedades_jdbc)
     (
-        datos_tabla.write.mode("overwrite")
+        datos_tabla.write.mode("append")
         .option("header", True)
         .option("timestampFormat", "yyyy-MM-dd HH:mm:ssXXX")
         .option("dateFormat", "yyyy-MM-dd")

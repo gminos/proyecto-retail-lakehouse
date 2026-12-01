@@ -55,6 +55,10 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
   (`extract_neon.py`). Las bases y tablas del Glue Data Catalog y el rol de Postgres también van con guion bajo
   (`ceiba_bronze`, `detalle_factura`, `ceiba_lector`) porque Athena y Postgres obligan a poner entre comillas los
   identificadores con guion.
+- **Landing y bronze solo agregan, nunca sobrescriben:** cada ingesta queda en su partición (`fecha_ingesta=` en
+  landing, `lote=` en bronze). Si esa partición ya existe, los jobs y `upload_catalogos.py` fallan antes de escribir
+  nada, con un mensaje claro. Para repetir una carga a propósito hay que borrar antes la partición en S3. El upsert
+  (insertar o actualizar por llave) va en silver con Iceberg `MERGE INTO` y en Neon dw con `ON CONFLICT` (Avance 2).
 - **Logs:** los jobs y scripts de Python usan `logging` (nivel, hora y nombre del job en cada línea) en lugar de `print`.
 
 ## Estado (Avance 1)

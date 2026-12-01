@@ -8,6 +8,9 @@ Transformación mínima (documentada): se saltan las filas de título que tiene 
 los encabezados pasan a snake_case sin tildes y las fechas a ISO. Los valores NO se corrigen:
 el código DANE sin cero inicial (5001) se arregla en silver.
 
+Landing solo agrega: si ya existe la partición fecha_ingesta= de algún catálogo, el script
+falla antes de subir nada. Para repetir una carga a propósito hay que borrar antes esa partición.
+
 Uso:
   uv run --no-project --with openpyxl --with boto3 python scripts/upload_catalogos.py
 """
@@ -70,13 +73,25 @@ def main():
     fecha = os.environ.get("FECHA_INGESTA") or datetime.now(ZoneInfo("America/Bogota")).strftime("%Y-%m-%d")
     s3 = boto3.client("s3")
 
-    for nombre in CATALOGOS:
-        ruta = drive / "catalogos" / f"{nombre}.xlsx"
-        s3.upload_file(str(ruta), bucket, f"landing/_originales/drive/fecha_ingesta={fecha}/{ruta.name}")
-        contenido, n = xlsx_a_csv(ruta)
-        key = f"landing/{nombre}/fuente=drive/fecha_ingesta={fecha}/{nombre}.csv"
-        s3.put_object(Bucket=bucket, Key=key, Body=contenido.encode("utf-8"), ContentType="text/csv")
-        logger.info("%s: %d filas -> s3://%s/%s", nombre, n, bucket, key)
+    def particion(catalogo: str) -> str:
+        return f"landing/{catalogo}/fuente=drive/fecha_ingesta={fecha}/"
+
+    # Se revisan todos los catálogos antes de subir, para no dejar una carga a medias
+    ya_cargados = [
+        catalogo for catalogo in CATALOGOS
+        if s3.list_objects_v2(Bucket=bucket, Prefix=particion(catalogo), MaxKeys=1).get("KeyCount", 0)
+    ]
+    if ya_cargados:
+        sys.exit(f"Landing ya tiene la partición fecha_ingesta={fecha} para {ya_cargados}. "
+                 "Landing no se sobrescribe: usa otra FECHA_INGESTA o borra antes esa partición.")
+
+    for catalogo in CATALOGOS:
+        ruta_xlsx = drive / "catalogos" / f"{catalogo}.xlsx"
+        s3.upload_file(str(ruta_xlsx), bucket, f"landing/_originales/drive/fecha_ingesta={fecha}/{ruta_xlsx.name}")
+        contenido_csv, filas = xlsx_a_csv(ruta_xlsx)
+        clave_csv = f"{particion(catalogo)}{catalogo}.csv"
+        s3.put_object(Bucket=bucket, Key=clave_csv, Body=contenido_csv.encode("utf-8"), ContentType="text/csv")
+        logger.info("%s: %d filas -> s3://%s/%s", catalogo, filas, bucket, clave_csv)
 
 
 if __name__ == "__main__":
