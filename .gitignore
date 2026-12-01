@@ -20,6 +20,9 @@ infra/build/
 *.pgdump
 *.xlsx
 *.jsonl
+# Carpeta del Drive y lotes incrementales (los CSV de los lotes no los cubre *.jsonl)
+/drive/
+/lotes/
 
 # Python
 __pycache__/
