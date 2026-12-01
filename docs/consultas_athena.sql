@@ -37,3 +37,31 @@ SELECT 'detalle_factura' AS tabla, fuente, count(*) AS filas FROM ceiba_bronze.d
 UNION ALL SELECT 'pago_factura', fuente, count(*) FROM ceiba_bronze.pago_factura WHERE fuente = 'lote_01' GROUP BY 2
 UNION ALL SELECT 'cliente', fuente, count(*) FROM ceiba_bronze.cliente WHERE fuente IN ('lote_01', 'lote_02') GROUP BY 2;
 -- Esperado: detalle_factura 151.280 · pago_factura 41.952 · cliente lote_01 2.628 y lote_02 2.622
+
+-- Avance 2 · silver (tablas Iceberg)
+-- Conteos por regla de la última corrida de to_silver: bronze - descartadas = silver
+SELECT entidad, regla, filas
+FROM ceiba_silver.control_calidad
+WHERE fecha_proceso = (SELECT max(fecha_proceso) FROM ceiba_silver.control_calidad)
+ORDER BY entidad, regla;
+
+-- Ninguna llave repetida en silver (filas = llaves)
+SELECT count(*) AS filas, count(DISTINCT (cod_tienda, prefijo, numero)) AS llaves FROM ceiba_silver.factura;
+SELECT count(*) AS filas, count(DISTINCT (cod_tienda, prefijo, numero, linea)) AS llaves FROM ceiba_silver.detalle_factura;
+
+-- Facturas por lote y estado (las anuladas después en un lote reemplazan a la emitida del dump)
+SELECT _lote, estado, count(*) FROM ceiba_silver.factura GROUP BY 1, 2 ORDER BY 1, 2;
+
+-- El total de cada factura cuadra con su detalle y sus pagos (esperado: 0 en las tres columnas)
+WITH detalle AS (SELECT cod_tienda, prefijo, numero, sum(total_linea) AS total_lineas FROM ceiba_silver.detalle_factura GROUP BY 1, 2, 3),
+     pagos AS (SELECT cod_tienda, prefijo, numero, sum(valor) AS total_pagos FROM ceiba_silver.pago_factura GROUP BY 1, 2, 3)
+SELECT count(*) FILTER (WHERE detalle.total_lineas IS NULL) AS sin_detalle,
+       count(*) FILTER (WHERE abs(detalle.total_lineas - factura.total) > 1) AS detalle_no_cuadra,
+       count(*) FILTER (WHERE abs(pagos.total_pagos - factura.total) > 1) AS pagos_no_cuadra
+FROM ceiba_silver.factura
+LEFT JOIN detalle USING (cod_tienda, prefijo, numero)
+LEFT JOIN pagos USING (cod_tienda, prefijo, numero);
+
+-- Venta neta (total - IVA) de facturas emitidas por mes, en hora de Colombia
+SELECT anio, mes, count(*) AS facturas, sum(total - iva) AS venta_neta
+FROM ceiba_silver.factura WHERE estado = 'E' GROUP BY 1, 2 ORDER BY 1, 2;
