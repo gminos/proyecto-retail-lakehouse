@@ -11,18 +11,22 @@ Orquestación con Step Functions e infraestructura con Terraform.
 
 ## Estructura
 ```
-infra/            Terraform (módulos storage, security, catalog, etl, observability)
+infra/            Terraform (módulos storage, security, catalog, etl, api, observability)
 etl/glue_jobs/    Jobs PySpark de Glue (extract_neon, to_bronze, to_silver)
 api/              Lambda de la API (GET /ventas/tienda-mes-canal) sobre Neon dw, ver api/README.md
 scripts/          Restore de Neon, conversión de catálogos .xlsx, carga full, datos de ejemplo del tablero
-docs/             Consultas de validación en Athena
+docs/             Consultas de validación en Athena y contrato de la API (openapi.yaml)
 web/              Tablero Next.js (desplegado en Vercel con Root Directory = web)
 ```
 
 ## Cómo reproducir
 1. `cp .env.example .env` y completar los valores (el archivo `.env` nunca se sube a Git).
 2. Restaurar la base: `./scripts/restore_neon.sh`
-3. Infraestructura: `set -a; source .env; set +a; terraform -chdir=infra init && terraform -chdir=infra apply`
+3. Infraestructura: primero se empaqueta la Lambda de la API (Terraform sube `infra/build/api_lambda.zip`):
+   ```bash
+   uv run --no-project python scripts/empaquetar_api.py
+   set -a; source .env; set +a; terraform -chdir=infra init && terraform -chdir=infra apply
+   ```
 4. Rol de solo lectura y secreto: `./scripts/configurar_lector_neon.sh` (crea `ceiba_lector` en Neon y guarda su
    conexión en el secreto `ceiba/neon-oltp`; correrlo de nuevo rota la clave).
 5. Carga full con Glue en AWS: `./scripts/carga_full.sh` (catálogos → `ceiba-extract-neon` → `ceiba-to-bronze` → crawlers).
@@ -57,7 +61,8 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
    (no hace falta crawler) y cada corrida deja sus conteos en `ceiba_silver.control_calidad`.
 8. Validar en Athena: `docs/consultas_athena.sql`
 9. API sobre Neon dw: rol de solo lectura `ceiba_api` y su secreto con `./scripts/configurar_api_neon_dw.sh`.
-   Código, pruebas y empaquetado de la Lambda en `api/README.md`.
+   La URL pública sale de `terraform -chdir=infra output -raw api_url` y el contrato está en `docs/openapi.yaml`.
+   Código, pruebas, despliegue y comprobaciones de CORS y throttling en `api/README.md`.
 10. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
    regeneran desde Neon con `scripts/generar_mock.py`.
 11. Al sustentar: `terraform -chdir=infra destroy`

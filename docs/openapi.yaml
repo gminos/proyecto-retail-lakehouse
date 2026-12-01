@@ -1,0 +1,139 @@
+openapi: 3.0.3
+info:
+  title: API del tablero Ceiba
+  version: 1.0.0
+  description: |
+    API de solo lectura que alimenta el tablero de ventas de Ceiba (https://ceiba-tablero.vercel.app).
+    Una Lambda en Python lee el modelo estrella de Neon dw con el rol de solo lectura `ceiba_api`
+    y devuelve los mismos datos y la misma forma que los archivos de ejemplo de
+    `web/public/data/mock/`, así el tablero solo cambia la URL base (`NEXT_PUBLIC_URL_DATOS`).
+
+    **Reglas de negocio:** solo facturas emitidas (las anuladas no cuentan); `venta_total` es lo que
+    paga el cliente con IVA incluido y `venta_neta` es `venta_total` menos IVA. Montos en pesos
+    colombianos sin centavos. Los meses se calculan en hora de Colombia.
+
+    **Seguridad:**
+    - CORS: el navegador solo acepta respuestas para el origen `https://ceiba-tablero.vercel.app`.
+    - Throttling en API Gateway: 10 solicitudes por segundo con ráfagas de hasta 20; el exceso recibe `429`.
+    - Sin autenticación: los datos son agregados públicos del tablero y la API no permite escribir.
+servers:
+  - url: https://{api_id}.execute-api.us-east-2.amazonaws.com
+    description: API Gateway HTTP API (la URL exacta es el output `api_url` de Terraform)
+    variables:
+      api_id:
+        default: xxxxxxxxxx
+        description: Identificador de la API en API Gateway
+tags:
+  - name: ventas
+    description: Agregados de venta
+paths:
+  /ventas/tienda-mes-canal:
+    get:
+      tags: [ventas]
+      operationId: listarVentasTiendaMesCanal
+      summary: Ventas por tienda, mes y canal
+      description: |
+        Devuelve una fila por tienda × mes × canal, con todas las tiendas y todos los meses con venta.
+        No recibe parámetros: el tablero filtra por periodo, canal, zona, departamento y formato en el
+        navegador. Misma forma que `web/public/data/mock/ventas_tienda_mes_canal.json`.
+      responses:
+        '200':
+          description: Lista ordenada por `cod_tienda`, `mes` y `cod_canal`.
+          headers:
+            Access-Control-Allow-Origin:
+              description: Solo se envía cuando el origen de la solicitud es el tablero.
+              schema:
+                type: string
+                example: https://ceiba-tablero.vercel.app
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VentaTiendaMesCanal'
+              example:
+                - cod_tienda: ACA001
+                  mes: '2025-01'
+                  cod_canal: APP
+                  venta_total: 4030904
+                  venta_neta: 3441991
+                  facturas: 8
+                  unidades: 76
+                - cod_tienda: ACA001
+                  mes: '2025-01'
+                  cod_canal: TIE
+                  venta_total: 16676646
+                  venta_neta: 14271341
+                  facturas: 101
+                  unidades: 469.06
+        '429':
+          $ref: '#/components/responses/DemasiadasSolicitudes'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+components:
+  schemas:
+    VentaTiendaMesCanal:
+      type: object
+      additionalProperties: false
+      required: [cod_tienda, mes, cod_canal, venta_total, venta_neta, facturas, unidades]
+      properties:
+        cod_tienda:
+          type: string
+          description: Código de la tienda (ver `tiendas.json`).
+          example: ACA001
+        mes:
+          type: string
+          pattern: '^\d{4}-(0[1-9]|1[0-2])$'
+          description: Mes en formato `AAAA-MM`, en hora de Colombia.
+          example: '2025-01'
+        cod_canal:
+          type: string
+          enum: [APP, DOM, ECO, TIE]
+          description: Canal de venta (aplicación, domicilios, comercio electrónico o tienda física).
+        venta_total:
+          type: integer
+          format: int64
+          description: Lo que pagan los clientes, IVA incluido, en pesos sin centavos.
+          example: 4030904
+        venta_neta:
+          type: integer
+          format: int64
+          description: '`venta_total` menos IVA, en pesos sin centavos. Es la medida principal del tablero.'
+          example: 3441991
+        facturas:
+          type: integer
+          minimum: 0
+          description: Número de facturas emitidas.
+          example: 8
+        unidades:
+          type: number
+          minimum: 0
+          description: Suma de cantidades vendidas. Entero, o con hasta 2 decimales por los productos que se venden por peso.
+          example: 469.06
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Mensaje genérico; nunca incluye detalles de la base de datos.
+  responses:
+    DemasiadasSolicitudes:
+      description: Se superó el límite de solicitudes de API Gateway (throttling). Reintentar más tarde.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+          example:
+            message: Too Many Requests
+    ErrorInterno:
+      description: Falló la consulta o la conexión con la base. El detalle solo queda en CloudWatch.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Error interno del servidor

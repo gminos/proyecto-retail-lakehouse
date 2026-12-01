@@ -59,15 +59,37 @@ DW_PRUEBA_URL=postgresql://ceiba_api:clave_local@localhost:55432/postgres \
 docker rm -f dw-prueba
 ```
 
-## Empaquetado
-`psycopg[binary]` trae binarios nativos: se instalan las ruedas de Linux x86_64 aunque se empaquete desde
-otra máquina. `boto3` ya viene en el runtime de Lambda. La carpeta `infra/build/` no se versiona.
+## Empaquetado y despliegue
+`scripts/empaquetar_api.py` arma `infra/build/api_lambda.zip` (~4,4 MB): instala las ruedas de Linux x86_64 y
+Python 3.12 de `requirements.txt` (`psycopg[binary]` trae binarios nativos, así que sirve aunque se empaquete
+desde otra máquina) y copia los tres módulos. `boto3` ya viene en el runtime de Lambda. El .zip es reproducible:
+si el código no cambia, Terraform no vuelve a subir la función. La carpeta `infra/build/` no se versiona.
 ```bash
-rm -rf infra/build/api
-uv pip install --target infra/build/api --python-platform x86_64-manylinux2014 --python-version 3.12 \
-  --only-binary=:all: -r api/requirements.txt
-cp api/handler.py api/conexion_dw.py api/consultas.py infra/build/api/
+uv run --no-project python scripts/empaquetar_api.py   # antes de terraform plan/apply
+set -a; source .env; set +a
+terraform -chdir=infra apply
+./scripts/configurar_api_neon_dw.sh                    # solo la primera vez (o para rotar la clave)
+terraform -chdir=infra output -raw api_url
 ```
-Configuración de la función: runtime `python3.12`, arquitectura `x86_64`, handler `handler.lambda_handler`,
-timeout de 30 s y 512 MB (la respuesta pesa ~1,3 MB). El rol IAM solo necesita `secretsmanager:GetSecretValue`
-sobre el secreto y los permisos básicos de logs.
+
+El módulo `infra/modules/api` crea:
+- la Lambda `ceiba-api` (runtime `python3.12`, `x86_64`, handler `handler.lambda_handler`, 30 s, 512 MB);
+- un rol IAM propio que solo puede escribir en su grupo de logs y leer el secreto `ceiba/neon-dw-api`;
+- el contenedor del secreto (el valor lo carga `configurar_api_neon_dw.sh`, así la clave no queda en el tfstate);
+- la HTTP API con CORS solo para `https://ceiba-tablero.vercel.app` (`GET` y `OPTIONS`), throttling de
+  10 solicitudes por segundo con ráfagas de 20 y logs de acceso;
+- `aws_lambda_permission`: solo API Gateway, y solo por las rutas declaradas, puede invocar la Lambda;
+- grupos de logs de la Lambda y de API Gateway con retención de 7 días.
+
+El contrato está en [`docs/openapi.yaml`](../docs/openapi.yaml).
+
+### Comprobar en AWS
+```bash
+URL=$(terraform -chdir=infra output -raw api_url)
+# Desde el tablero: trae Access-Control-Allow-Origin
+curl -si "$URL/ventas/tienda-mes-canal" -H "Origin: https://ceiba-tablero.vercel.app" | grep -i access-control
+# Desde otro origen: sin ese encabezado, el navegador bloquea la respuesta
+curl -si "$URL/ventas/tienda-mes-canal" -H "Origin: https://otro-sitio.com" | grep -i access-control
+# Throttling: con muchas solicitudes seguidas aparecen respuestas 429
+for i in $(seq 60); do curl -so /dev/null -w "%{http_code}\n" "$URL/ventas/tienda-mes-canal" & done | sort | uniq -c
+```

@@ -25,3 +25,16 @@ output "glue_jobs" {
 output "neon_secret_name" {
   value = module.security.neon_oltp_secret_name
 }
+
+output "api_url" {
+  description = "URL pública de la API (NEXT_PUBLIC_URL_DATOS del tablero)"
+  value       = module.api.url
+}
+
+output "api_lambda_name" {
+  value = module.api.lambda_name
+}
+
+output "neon_dw_api_secret_name" {
+  value = module.api.neon_dw_api_secret_name
+}
