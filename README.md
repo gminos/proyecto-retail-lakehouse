@@ -12,7 +12,7 @@ Orquestación con Step Functions e infraestructura con Terraform.
 ## Estructura
 ```
 infra/            Terraform (módulos storage, security, catalog, etl, observability)
-etl/glue_jobs/    Jobs PySpark de Glue (extract_neon, to_bronze)
+etl/glue_jobs/    Jobs PySpark de Glue (extract_neon, to_bronze, to_silver)
 api/              Lambda de la API (GET /ventas/tienda-mes-canal) sobre Neon dw, ver api/README.md
 scripts/          Restore de Neon, conversión de catálogos .xlsx, carga full, datos de ejemplo del tablero
 docs/             Consultas de validación en Athena
@@ -47,12 +47,20 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
    (el detalle y los pagos vienen anidados en cada factura). Igual que los catálogos, landing solo agrega: si una
    partición ya existe, el script falla sin subir nada. Con `--lotes lote_01` se sube un solo lote; `FECHA_INGESTA`
    cambia la fecha de la partición. Los lotes no se versionan en Git.
-7. Validar en Athena: `docs/consultas_athena.sql`
-8. API sobre Neon dw: rol de solo lectura `ceiba_api` y su secreto con `./scripts/configurar_api_neon_dw.sh`.
+7. Silver (job `ceiba-to-silver`): tipa, estandariza, deduplica y hace upsert con Iceberg `MERGE INTO`.
+   Por defecto procesa `full_inicial,catalogos_inicial,lote_01,lote_02`; para un lote nuevo basta con pasarlo solo:
+   ```bash
+   aws glue start-job-run --job-name ceiba-to-silver                                      # todo
+   aws glue start-job-run --job-name ceiba-to-silver --arguments '{"--lotes":"lote_03"}'  # solo un lote nuevo
+   ```
+   Volver a correrlo con los mismos lotes no cambia nada. Las tablas Iceberg se registran solas en `ceiba_silver`
+   (no hace falta crawler) y cada corrida deja sus conteos en `ceiba_silver.control_calidad`.
+8. Validar en Athena: `docs/consultas_athena.sql`
+9. API sobre Neon dw: rol de solo lectura `ceiba_api` y su secreto con `./scripts/configurar_api_neon_dw.sh`.
    Código, pruebas y empaquetado de la Lambda en `api/README.md`.
-9. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
+10. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
    regeneran desde Neon con `scripts/generar_mock.py`.
-10. Al sustentar: `terraform -chdir=infra destroy`
+11. Al sustentar: `terraform -chdir=infra destroy`
 
 ## Decisiones
 - **Región `us-east-2`:** la cuenta AWS (plan gratuito con "Projects") solo permite crear recursos en esa región.
@@ -79,6 +87,39 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
   nada, con un mensaje claro. Para repetir una carga a propósito hay que borrar antes la partición en S3. El upsert
   (insertar o actualizar por llave) va en silver con Iceberg `MERGE INTO` y en Neon dw con `ON CONFLICT` (Avance 2).
 - **Logs:** los jobs y scripts de Python usan `logging` (nivel, hora y nombre del job en cada línea) en lugar de `print`.
+- **Silver:** tablas Iceberg (formato v2) tipadas y con nombres en snake_case. Factura, detalle y pagos van
+  particionados por `anio` / `mes` de la fecha de la factura en hora de Colombia; el resto sin partición. Cada tabla
+  guarda `_lote`, `_fecha_ingesta`, `_hash_registro`, `_prioridad` (orden de llegada del lote) y `_hash_contenido`
+  (SHA-256 de las columnas ya tipadas). El upsert es un `MERGE INTO` por llave de negocio que solo actualiza cuando
+  la versión que llega es estrictamente más nueva, por eso repetir un lote no cambia nada.
+
+### Reglas de calidad de silver
+| Caso | Regla |
+|---|---|
+| Duplicado exacto | Mismo `_hash_registro`: se queda una fila |
+| Duplicado con otro formato | Mismo registro escrito distinto (`122920.0` vs `122920.00`, fecha en `-05` vs UTC, o una factura del dump que reaparece en un lote). Se detecta con `_hash_contenido` después de tipar y se queda la versión que llegó primero |
+| Misma llave, versiones distintas | Gana el `updated_at` más reciente; si empatan se conserva la que llegó primero, porque es un duplicado y no un cambio. Así una factura anulada después (`E` → `A`) reemplaza a la emitida |
+| Maestros y catálogos sin `updated_at` | Gana el lote más nuevo |
+| Detalle y pagos | Siguen a su factura: toman las líneas del lote más reciente que las traiga, sin pasar del lote de la versión ganadora. lote_01 manda algunas anulaciones solo con el encabezado; ahí se conservan las líneas del dump. Sin factura en silver = huérfano, se descarta |
+| Fechas | Cada fuente trae un formato (`2025-06-08 21:36:53Z`, `2026-07-12 17:04:06-05`, `2026-08-19T16:34:26Z`): todas pasan a `timestamp` (instante en UTC). `anio` y `mes` se calculan en hora de Colombia |
+| Código DANE | Ceros a la izquierda hasta 5 dígitos (`5001` → `05001`); el departamento a 2. Pasa en DIVIPOLA, tiendas y clientes (215 clientes del dump y de lote_01 y 4 de lote_02) |
+| Campos vacíos | La cadena vacía pasa a `NULL`. Factura sin cliente = consumidor final (`es_consumidor_final`); sin CUFE = contingencia (`en_contingencia`) |
+| Tiendas sin coordenadas | Se usan las del municipio en DIVIPOLA y se marca `coordenadas_imputadas` (6 tiendas, entre ellas LOR001) |
+| Metas | El Excel trae un mes por columna: pasa a una fila por tienda y mes. Se descartan las metas vacías y las de tiendas que no existen (BOG025) |
+| Festivos | Llave `fecha + nombre`: el 30-jun-2025 caen dos festivos |
+
+### Conteos bronze → silver (corrida completa del 1-dic-2026, `ceiba_silver.control_calidad`)
+| Entidad | Bronze | Duplicado exacto | Duplicado con otro formato | Versión vieja | De otra versión de la factura | Silver |
+|---|---:|---:|---:|---:|---:|---:|
+| factura | 728.875 | 317 | 639 | 198 | — | 727.721 |
+| detalle_factura | 2.662.441 | 2.701 | 0 | 0 | 1.504 | 2.658.236 |
+| pago_factura | 756.721 | 788 | 0 | 0 | 427 | 755.506 |
+| cliente | 125.261 | 0 | 0 | 2.894 | — | 122.367 |
+| metas_venta | 3.624 (151 tiendas × 24 meses) | 0 | 0 | 0 | — | 3.508 (1 de BOG025 y 115 vacías) |
+
+El resto de maestros y catálogos pasa sin cambios (festivos 72, DIVIPOLA 62, tienda 150, producto 3.465, etc.).
+Comprobaciones: ninguna llave repetida en silver, y en las 727.721 facturas el total cuadra con la suma de su detalle
+y de sus pagos. De las 641.718 facturas emitidas del dump, 198 llegaron anuladas en los lotes (quedan 641.520).
 
 ## Estado (Avance 1)
 - [x] Base restaurada en Neon (623 MB, conteos idénticos al LEEME del docente)

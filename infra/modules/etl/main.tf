@@ -28,6 +28,14 @@ locals {
         "--lote"          = "full_inicial"
       }
     }
+    to_silver = {
+      descripcion = "bronze -> silver: tablas Iceberg tipadas, deduplicadas y con upsert (MERGE INTO)"
+      args = {
+        "--datalake-formats" = "iceberg"
+        "--lotes"            = "full_inicial,catalogos_inicial,lote_01,lote_02"
+        "--entidades"        = "todas"
+      }
+    }
   }
 }
 

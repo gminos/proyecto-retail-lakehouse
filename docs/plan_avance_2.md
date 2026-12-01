@@ -60,7 +60,7 @@ el código DANE sin el cero inicial (5001); la tienda LOR001 no tiene coordenada
 | Caso | Regla |
 |---|---|
 | Duplicado exacto | Se descarta por `_hash_registro` |
-| Misma llave, valores distintos | Gana el `updated_at` más reciente. Si empatan, gana el lote más nuevo (neon < lote_01 < lote_02). Así, una anulación posterior reemplaza a la factura emitida |
+| Misma llave, valores distintos | Gana el `updated_at` más reciente. Si empatan, se conserva la versión que llegó primero (es un duplicado, no un cambio). Así, una anulación posterior reemplaza a la factura emitida. Reglas finales en el README |
 | Nombres de columnas | Todo a snake_case (`codTienda` → `cod_tienda`) |
 | Fechas | Se convierten a `timestamp` con zona horaria. Para agrupar se usa la hora de Colombia |
 | Código DANE | `lpad(codigo, 5, '0')` y cruce con DIVIPOLA |
