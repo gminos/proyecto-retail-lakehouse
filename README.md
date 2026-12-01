@@ -13,6 +13,7 @@ Orquestación con Step Functions e infraestructura con Terraform.
 ```
 infra/            Terraform (módulos storage, security, catalog, etl, observability)
 etl/glue_jobs/    Jobs PySpark de Glue (extract_neon, to_bronze)
+api/              Lambda de la API (GET /ventas/tienda-mes-canal) sobre Neon dw, ver api/README.md
 scripts/          Restore de Neon, conversión de catálogos .xlsx, carga full, datos de ejemplo del tablero
 docs/             Consultas de validación en Athena
 web/              Tablero Next.js (desplegado en Vercel con Root Directory = web)
@@ -47,9 +48,11 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
    partición ya existe, el script falla sin subir nada. Con `--lotes lote_01` se sube un solo lote; `FECHA_INGESTA`
    cambia la fecha de la partición. Los lotes no se versionan en Git.
 7. Validar en Athena: `docs/consultas_athena.sql`
-8. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
+8. API sobre Neon dw: rol de solo lectura `ceiba_api` y su secreto con `./scripts/configurar_api_neon_dw.sh`.
+   Código, pruebas y empaquetado de la Lambda en `api/README.md`.
+9. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
    regeneran desde Neon con `scripts/generar_mock.py`.
-9. Al sustentar: `terraform -chdir=infra destroy`
+10. Al sustentar: `terraform -chdir=infra destroy`
 
 ## Decisiones
 - **Región `us-east-2`:** la cuenta AWS (plan gratuito con "Projects") solo permite crear recursos en esa región.
