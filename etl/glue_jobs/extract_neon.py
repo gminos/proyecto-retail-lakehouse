@@ -11,6 +11,10 @@ Parámetros:
                    (rol de solo lectura ceiba_lector, ver scripts/configurar_lector_neon.sh)
   --entidades      tablas separadas por coma
   --fecha_ingesta  YYYY-MM-DD o "auto" (= hoy en hora de Colombia)
+
+Landing solo agrega: cada ingesta queda en su propia partición fecha_ingesta= y nunca se
+sobrescribe una anterior. Si alguna de las tablas ya tiene esa partición, el job falla antes de
+escribir nada. Para repetir una carga a propósito hay que borrar antes esa partición en S3.
 """
 import json
 import logging
@@ -31,34 +35,34 @@ logging.basicConfig(
 )
 logger = logging.getLogger("ceiba.extract_neon")
 
-args = getResolvedOptions(sys.argv, ["JOB_NAME", "bucket", "secret_name", "entidades", "fecha_ingesta"])
+parametros = getResolvedOptions(sys.argv, ["JOB_NAME", "bucket", "secret_name", "entidades", "fecha_ingesta"])
 
-sc = SparkContext.getOrCreate()
-glue = GlueContext(sc)
-spark = glue.spark_session
+spark_context = SparkContext.getOrCreate()
+glue_context = GlueContext(spark_context)
+spark = glue_context.spark_session
 # Las fechas de Neon son TIMESTAMPTZ: se escriben en UTC con su offset explícito
 spark.conf.set("spark.sql.session.timeZone", "UTC")
-job = Job(glue)
-job.init(args["JOB_NAME"], args)
+job = Job(glue_context)
+job.init(parametros["JOB_NAME"], parametros)
 
-fecha = args["fecha_ingesta"]
-if fecha == "auto":
-    fecha = datetime.now(ZoneInfo("America/Bogota")).strftime("%Y-%m-%d")
+fecha_ingesta = parametros["fecha_ingesta"]
+if fecha_ingesta == "auto":
+    fecha_ingesta = datetime.now(ZoneInfo("America/Bogota")).strftime("%Y-%m-%d")
 
 
 def leer_conexion(secret_name: str) -> dict:
     """Lee la conexión desde Secrets Manager en tiempo de ejecución (nunca en el código ni en Git)."""
-    valor = boto3.client("secretsmanager").get_secret_value(SecretId=secret_name)["SecretString"]
-    conexion = json.loads(valor)
-    faltan = {"host", "dbname", "username", "password"} - conexion.keys()
-    if faltan:
-        raise ValueError(f"Al secreto {secret_name} le faltan los campos {sorted(faltan)}")
+    secreto_json = boto3.client("secretsmanager").get_secret_value(SecretId=secret_name)["SecretString"]
+    conexion = json.loads(secreto_json)
+    campos_faltantes = {"host", "dbname", "username", "password"} - conexion.keys()
+    if campos_faltantes:
+        raise ValueError(f"Al secreto {secret_name} le faltan los campos {sorted(campos_faltantes)}")
     if conexion.get("sslmode", "require") not in ("require", "verify-ca", "verify-full"):
         raise ValueError("La conexión a Neon exige TLS: sslmode debe ser require, verify-ca o verify-full")
     return conexion
 
 
-conexion = leer_conexion(args["secret_name"])
+conexion = leer_conexion(parametros["secret_name"])
 # Se lee con el lector JDBC de Spark y no con create_dynamic_frame: el conector de Glue
 # le pega "?OpenSourceSubProtocolOverride=true" a la URL y rompe el sslmode de Neon.
 # El driver 42.7 envía SNI, así que Neon identifica el endpoint por el host.
@@ -66,7 +70,7 @@ jdbc_url = (
     f"jdbc:postgresql://{conexion['host']}:{conexion.get('port', 5432)}/{conexion['dbname']}"
     f"?sslmode={conexion.get('sslmode', 'require')}"
 )
-props = {
+propiedades_jdbc = {
     "user": conexion["username"],
     "password": conexion["password"],
     "driver": "org.postgresql.Driver",
@@ -74,28 +78,48 @@ props = {
 }
 logger.info("Conectando a %s con el rol %s", conexion["host"], conexion["username"])
 
-# Tablas grandes: lectura paralela en 8 particiones por módulo de una columna bigint
-PARTICION_COL = {"factura": "numero", "detalle_factura": "numero", "pago_factura": "numero"}
-N_PARTICIONES = 8
+# Una sola consulta (una partición) por tabla. Partir con mod(numero, N) obligaba a Neon a
+# recorrer la tabla completa en cada partición (no hay índice sobre esa expresión) y con 2 workers
+# G.1X solo hay 4 núcleos ejecutando. Para ~620 MB, leer cada tabla una vez es lo más eficiente.
 
-resumen = {}
-for tabla in [t.strip() for t in args["entidades"].split(",") if t.strip()]:
-    col = PARTICION_COL.get(tabla)
-    predicados = [f"mod({col}, {N_PARTICIONES}) = {i}" for i in range(N_PARTICIONES)] if col else None
-    df = spark.read.jdbc(jdbc_url, f"retail.{tabla}", predicates=predicados, properties=props)
 
-    destino = f"s3://{args['bucket']}/landing/{tabla}/fuente=neon/fecha_ingesta={fecha}/"
+
+def particion_existe(ruta_s3: str) -> bool:
+    """True si ya hay al menos un archivo bajo esa ruta de S3."""
+    bucket, _, prefijo = ruta_s3.removeprefix("s3://").partition("/")
+    respuesta = boto3.client("s3").list_objects_v2(Bucket=bucket, Prefix=prefijo, MaxKeys=1)
+    return respuesta.get("KeyCount", 0) > 0
+
+
+tablas = [nombre.strip() for nombre in parametros["entidades"].split(",") if nombre.strip()]
+rutas_destino = {
+    tabla: f"s3://{parametros['bucket']}/landing/{tabla}/fuente=neon/fecha_ingesta={fecha_ingesta}/"
+    for tabla in tablas
+}
+
+# Se revisan todas las tablas antes de escribir, para no dejar una carga a medias
+tablas_ya_cargadas = [tabla for tabla, ruta in rutas_destino.items() if particion_existe(ruta)]
+if tablas_ya_cargadas:
+    raise RuntimeError(
+        f"Landing ya tiene la partición fecha_ingesta={fecha_ingesta} para {tablas_ya_cargadas}. "
+        "Landing no se sobrescribe: usa otra fecha o, si de verdad hay que repetir la carga, "
+        "borra antes esa partición en S3."
+    )
+
+filas_por_tabla = {}
+for tabla, ruta_destino in rutas_destino.items():
+    datos_tabla = spark.read.jdbc(jdbc_url, f"retail.{tabla}", properties=propiedades_jdbc)
     (
-        df.write.mode("overwrite")
+        datos_tabla.write.mode("append")
         .option("header", True)
         .option("timestampFormat", "yyyy-MM-dd HH:mm:ssXXX")
         .option("dateFormat", "yyyy-MM-dd")
         .option("escape", '"')
-        .csv(destino)
+        .csv(ruta_destino)
     )
-    n = spark.read.option("header", True).option("escape", '"').csv(destino).count()
-    resumen[tabla] = n
-    logger.info("%s: %d filas -> %s", tabla, n, destino)
+    filas_escritas = spark.read.option("header", True).option("escape", '"').csv(ruta_destino).count()
+    filas_por_tabla[tabla] = filas_escritas
+    logger.info("%s: %d filas -> %s", tabla, filas_escritas, ruta_destino)
 
-logger.info("Resumen: %s", resumen)
+logger.info("Resumen: %s", filas_por_tabla)
 job.commit()
