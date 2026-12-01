@@ -33,10 +33,23 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
    scripts/glue_local.sh to_bronze --fuente drive --entidades divipola_geografia,festivos_colombia,metas_venta --lote catalogos_inicial
    ```
    Los catálogos se suben antes con `scripts/upload_catalogos.py`.
-6. Validar en Athena: `docs/consultas_athena.sql`
-7. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
+6. Lotes incrementales a landing, tal como llegan (sin convertirlos ni corregirlos):
+   ```bash
+   set -a; source .env; set +a
+   export LAKEHOUSE_BUCKET=$(terraform -chdir=infra output -raw lakehouse_bucket)
+   uv run --no-project --with boto3 python scripts/upload_lotes.py --simular   # muestra qué subiría
+   uv run --no-project --with boto3 python scripts/upload_lotes.py             # lote_01 y lote_02
+   ```
+   Cada archivo queda en `landing/<entidad>/fuente=<lote>/fecha_ingesta=AAAA-MM-DD/<archivo original>`, con las
+   entidades de Neon: `facturas.csv` → `factura`, `detalle_factura.csv` → `detalle_factura`,
+   `pagos_factura.csv` → `pago_factura`, `clientes.csv` / `clientes.jsonl` → `cliente`, y `ventas.jsonl` → `factura`
+   (el detalle y los pagos vienen anidados en cada factura). Igual que los catálogos, landing solo agrega: si una
+   partición ya existe, el script falla sin subir nada. Con `--lotes lote_01` se sube un solo lote; `FECHA_INGESTA`
+   cambia la fecha de la partición. Los lotes no se versionan en Git.
+7. Validar en Athena: `docs/consultas_athena.sql`
+8. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
    regeneran desde Neon con `scripts/generar_mock.py`.
-8. Al sustentar: `terraform -chdir=infra destroy`
+9. Al sustentar: `terraform -chdir=infra destroy`
 
 ## Decisiones
 - **Región `us-east-2`:** la cuenta AWS (plan gratuito con "Projects") solo permite crear recursos en esa región.
