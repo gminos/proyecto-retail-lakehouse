@@ -1,0 +1,3 @@
+# Dependencias de la Lambda (boto3 ya viene en el runtime de Python de Lambda).
+# Se empaquetan con ruedas para Linux x86_64, ver api/README.md.
+psycopg[binary]==3.2.13
