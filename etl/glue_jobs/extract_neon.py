@@ -74,15 +74,13 @@ props = {
 }
 logger.info("Conectando a %s con el rol %s", conexion["host"], conexion["username"])
 
-# Tablas grandes: lectura paralela en 8 particiones por módulo de una columna bigint
-PARTICION_COL = {"factura": "numero", "detalle_factura": "numero", "pago_factura": "numero"}
-N_PARTICIONES = 8
+# Una sola consulta (una partición) por tabla. Partir con mod(numero, N) obligaba a Neon a
+# recorrer la tabla completa en cada partición (no hay índice sobre esa expresión) y con 2 workers
+# G.1X solo hay 4 núcleos ejecutando. Para ~620 MB, leer cada tabla una vez es lo más eficiente.
 
 resumen = {}
 for tabla in [t.strip() for t in args["entidades"].split(",") if t.strip()]:
-    col = PARTICION_COL.get(tabla)
-    predicados = [f"mod({col}, {N_PARTICIONES}) = {i}" for i in range(N_PARTICIONES)] if col else None
-    df = spark.read.jdbc(jdbc_url, f"retail.{tabla}", predicates=predicados, properties=props)
+    df = spark.read.jdbc(jdbc_url, f"retail.{tabla}", properties=props)
 
     destino = f"s3://{args['bucket']}/landing/{tabla}/fuente=neon/fecha_ingesta={fecha}/"
     (
