@@ -21,3 +21,19 @@ GROUP BY 1, 2, 3, 4, 5, 6;
 
 -- Particiones de landing
 SELECT fuente, fecha_ingesta, count(*) FROM ceiba_landing.factura GROUP BY 1, 2;
+
+-- Avance 2 · lotes en bronze (filas del archivo, sin deduplicar)
+-- Esperado en factura: lote_01 = 40.419 (40.258 hashes distintos), lote_02 = 40.210 (40.054)
+SELECT fuente, lote, _origen, _fuente,
+       count(*) AS filas,
+       count(_hash_registro) AS con_hash,
+       count(DISTINCT _hash_registro) AS hashes_distintos
+FROM ceiba_bronze.factura
+WHERE fuente IN ('lote_01', 'lote_02')
+GROUP BY 1, 2, 3, 4
+ORDER BY 1;
+
+SELECT 'detalle_factura' AS tabla, fuente, count(*) AS filas FROM ceiba_bronze.detalle_factura WHERE fuente = 'lote_01' GROUP BY 2
+UNION ALL SELECT 'pago_factura', fuente, count(*) FROM ceiba_bronze.pago_factura WHERE fuente = 'lote_01' GROUP BY 2
+UNION ALL SELECT 'cliente', fuente, count(*) FROM ceiba_bronze.cliente WHERE fuente IN ('lote_01', 'lote_02') GROUP BY 2;
+-- Esperado: detalle_factura 151.280 · pago_factura 41.952 · cliente lote_01 2.628 y lote_02 2.622
