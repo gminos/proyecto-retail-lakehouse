@@ -22,7 +22,9 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
 1. `cp .env.example .env` y completar los valores (el archivo `.env` nunca se sube a Git).
 2. Restaurar la base: `./scripts/restore_neon.sh`
 3. Infraestructura: `set -a; source .env; set +a; terraform -chdir=infra init && terraform -chdir=infra apply`
-4. Carga full con Glue en AWS: `./scripts/carga_full.sh` (catálogos → `extract_neon` → `to_bronze` → crawlers).
+4. Rol de solo lectura y secreto: `./scripts/configurar_lector_neon.sh` (crea `ceiba_lector` en Neon y guarda su
+   conexión en el secreto `ceiba/neon-oltp`; correrlo de nuevo rota la clave).
+5. Carga full con Glue en AWS: `./scripts/carga_full.sh` (catálogos → `ceiba-extract-neon` → `ceiba-to-bronze` → crawlers).
    Para desarrollar sin gastar corridas de AWS, los mismos jobs corren en local con la imagen Docker oficial
    de Glue 5.0 (`public.ecr.aws/glue/aws-glue-libs:5`), leyendo de Neon y escribiendo directo en S3:
    ```bash
@@ -31,10 +33,10 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
    scripts/glue_local.sh to_bronze --fuente drive --entidades divipola_geografia,festivos_colombia,metas_venta --lote catalogos_inicial
    ```
    Los catálogos se suben antes con `scripts/upload_catalogos.py`.
-5. Validar en Athena: `docs/consultas_athena.sql`
-6. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
+6. Validar en Athena: `docs/consultas_athena.sql`
+7. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
    regeneran desde Neon con `scripts/generar_mock.py`.
-7. Al sustentar: `terraform -chdir=infra destroy`
+8. Al sustentar: `terraform -chdir=infra destroy`
 
 ## Decisiones
 - **Región `us-east-2`:** la cuenta AWS (plan gratuito con "Projects") solo permite crear recursos en esa región.
@@ -43,6 +45,17 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
   el original se conserva en `landing/_originales/`.
 - **Bronze:** Parquet con las columnas de control `_origen`, `_fuente`, `_lote`, `_fecha_ingesta` y `_hash_registro`
   (SHA-256 de las columnas de negocio). Sin limpieza ni deduplicación.
+- **Conexión a Neon:** los jobs y el generador de datos de ejemplo usan el rol `ceiba_lector`, que solo puede
+  hacer `SELECT` sobre el esquema `retail` (y además tiene `default_transaction_read_only = on`). Su conexión vive en
+  Secrets Manager como JSON (`host`, `port`, `dbname`, `username`, `password`, `sslmode=require`) y se lee en
+  ejecución. Terraform crea el secreto vacío y el valor lo carga `configurar_lector_neon.sh`, así la clave no queda
+  en `terraform.tfstate`. La cadena con el rol dueño solo está en el `.env` local, para el restore y para crear el rol.
+- **Nombres:** los recursos de AWS van con guiones, como es la convención de AWS (`ceiba-extract-neon`,
+  `ceiba-to-bronze`, `ceiba/neon-oltp`). Los archivos del repositorio siguen la convención de Python con guion bajo
+  (`extract_neon.py`). Las bases y tablas del Glue Data Catalog y el rol de Postgres también van con guion bajo
+  (`ceiba_bronze`, `detalle_factura`, `ceiba_lector`) porque Athena y Postgres obligan a poner entre comillas los
+  identificadores con guion.
+- **Logs:** los jobs y scripts de Python usan `logging` (nivel, hora y nombre del job en cada línea) en lugar de `print`.
 
 ## Estado (Avance 1)
 - [x] Base restaurada en Neon (623 MB, conteos idénticos al LEEME del docente)

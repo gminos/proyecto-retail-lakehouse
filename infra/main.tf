@@ -40,7 +40,6 @@ module "security" {
   project          = var.project
   lakehouse_bucket = module.storage.lakehouse_bucket_arn
   athena_bucket    = module.storage.athena_bucket_arn
-  neon_oltp_url    = var.neon_oltp_url
 }
 
 module "catalog" {

@@ -14,6 +14,7 @@ Destino: s3://<bucket>/bronze/<entidad>/fuente=<fuente>/lote=<lote>/part-*.parqu
 
 Parámetros: --bucket --fuente (neon|drive|lote_xx) --entidades --fecha_ingesta (YYYY-MM-DD|auto) --lote
 """
+import logging
 import sys
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -23,6 +24,13 @@ from awsglue.job import Job
 from awsglue.utils import getResolvedOptions
 from pyspark.context import SparkContext
 from pyspark.sql import functions as F
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    stream=sys.stdout,
+)
+logger = logging.getLogger("ceiba.to_bronze")
 
 args = getResolvedOptions(sys.argv, ["JOB_NAME", "bucket", "fuente", "entidades", "fecha_ingesta", "lote"])
 
@@ -40,7 +48,7 @@ if fecha == "auto":
 origen = "neon" if fuente == "neon" else "archivo"
 NULO = "∅"  # marcador para que (a, null) y (null, a) no den el mismo hash
 
-resumen = []
+resumen = {}
 for entidad in [e.strip() for e in args["entidades"].split(",") if e.strip()]:
     origen_path = f"s3://{bucket}/landing/{entidad}/fuente={fuente}/fecha_ingesta={fecha}/"
     df = (
@@ -67,8 +75,8 @@ for entidad in [e.strip() for e in args["entidades"].split(",") if e.strip()]:
     destino = f"s3://{bucket}/bronze/{entidad}/fuente={fuente}/lote={lote}/"
     out.write.mode("overwrite").option("compression", "snappy").parquet(destino)
     n = spark.read.parquet(destino).count()
-    resumen.append((entidad, n))
-    print(f"[to_bronze] {entidad}: {n} filas -> {destino}")
+    resumen[entidad] = n
+    logger.info("%s: %d filas -> %s", entidad, n, destino)
 
-print("[to_bronze] RESUMEN", resumen)
+logger.info("Resumen: %s", resumen)
 job.commit()

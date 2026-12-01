@@ -1,21 +1,15 @@
 variable "project" { type = string }
 variable "lakehouse_bucket" { type = string } # ARN
 variable "athena_bucket" { type = string }    # ARN
-variable "neon_oltp_url" {
-  type      = string
-  sensitive = true
-}
 
 # ---------- Secreto Neon OLTP ----------
+# Terraform crea solo el contenedor del secreto. El valor (JSON con host, port, dbname,
+# username, password y sslmode del rol de solo lectura) lo carga
+# scripts/configurar_lector_neon.sh, así la clave nunca queda en terraform.tfstate.
 resource "aws_secretsmanager_secret" "neon_oltp" {
-  name                    = "${var.project}/neon_oltp"
-  description             = "Cadena de conexión Neon proyecto 1 (OLTP)"
+  name                    = "${var.project}/neon-oltp"
+  description             = "Conexión de solo lectura al Neon proyecto 1 (OLTP), en JSON"
   recovery_window_in_days = 0 # borrado inmediato en destroy, permite recrear
-}
-
-resource "aws_secretsmanager_secret_version" "neon_oltp" {
-  secret_id     = aws_secretsmanager_secret.neon_oltp.id
-  secret_string = var.neon_oltp_url
 }
 
 # ---------- Rol para los jobs de Glue y los crawlers ----------
@@ -61,7 +55,7 @@ resource "aws_iam_role_policy" "glue_inline" {
   policy = data.aws_iam_policy_document.glue_inline.json
 }
 
-# ---------- Rol base para las Lambdas (ingest_drive, xlsx_to_csv, api_kpis: semana 2) ----------
+# ---------- Rol base para las Lambdas (ingest-drive, xlsx-to-csv, api-kpis: semana 2) ----------
 data "aws_iam_policy_document" "lambda_assume" {
   statement {
     actions = ["sts:AssumeRole"]
