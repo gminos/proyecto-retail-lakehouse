@@ -32,51 +32,54 @@ logging.basicConfig(
 )
 logger = logging.getLogger("ceiba.to_bronze")
 
-args = getResolvedOptions(sys.argv, ["JOB_NAME", "bucket", "fuente", "entidades", "fecha_ingesta", "lote"])
+parametros = getResolvedOptions(sys.argv, ["JOB_NAME", "bucket", "fuente", "entidades", "fecha_ingesta", "lote"])
 
-sc = SparkContext.getOrCreate()
-glue = GlueContext(sc)
-spark = glue.spark_session
-job = Job(glue)
-job.init(args["JOB_NAME"], args)
+spark_context = SparkContext.getOrCreate()
+glue_context = GlueContext(spark_context)
+spark = glue_context.spark_session
+job = Job(glue_context)
+job.init(parametros["JOB_NAME"], parametros)
 
-bucket, fuente, lote = args["bucket"], args["fuente"], args["lote"]
-fecha = args["fecha_ingesta"]
-if fecha == "auto":
-    fecha = datetime.now(ZoneInfo("America/Bogota")).strftime("%Y-%m-%d")
+bucket, fuente, lote = parametros["bucket"], parametros["fuente"], parametros["lote"]
+fecha_ingesta = parametros["fecha_ingesta"]
+if fecha_ingesta == "auto":
+    fecha_ingesta = datetime.now(ZoneInfo("America/Bogota")).strftime("%Y-%m-%d")
 
 origen = "neon" if fuente == "neon" else "archivo"
-NULO = "∅"  # marcador para que (a, null) y (null, a) no den el mismo hash
+MARCADOR_NULO = "∅"  # marcador para que (a, null) y (null, a) no den el mismo hash
 
-resumen = {}
-for entidad in [e.strip() for e in args["entidades"].split(",") if e.strip()]:
-    origen_path = f"s3://{bucket}/landing/{entidad}/fuente={fuente}/fecha_ingesta={fecha}/"
-    df = (
+filas_por_entidad = {}
+for entidad in [nombre.strip() for nombre in parametros["entidades"].split(",") if nombre.strip()]:
+    ruta_origen = f"s3://{bucket}/landing/{entidad}/fuente={fuente}/fecha_ingesta={fecha_ingesta}/"
+    datos_landing = (
         spark.read.option("header", True)
         .option("escape", '"')
         .option("inferSchema", False)  # bronze guarda el dato crudo como texto
-        .csv(origen_path)
+        .csv(ruta_origen)
     )
-    negocio = [c for c in df.columns]
+    columnas_negocio = list(datos_landing.columns)
 
-    fuente_col = F.lit(entidad) if origen == "neon" else F.regexp_extract(F.input_file_name(), r"([^/]+)$", 1)
+    columna_fuente = F.lit(entidad) if origen == "neon" else F.regexp_extract(F.input_file_name(), r"([^/]+)$", 1)
 
-    out = (
-        df.withColumn("_origen", F.lit(origen))
-        .withColumn("_fuente", fuente_col)
+    datos_bronze = (
+        datos_landing.withColumn("_origen", F.lit(origen))
+        .withColumn("_fuente", columna_fuente)
         .withColumn("_lote", F.lit(lote))
-        .withColumn("_fecha_ingesta", F.to_date(F.lit(fecha)))
+        .withColumn("_fecha_ingesta", F.to_date(F.lit(fecha_ingesta)))
         .withColumn(
             "_hash_registro",
-            F.sha2(F.concat_ws("|", *[F.coalesce(F.col(c), F.lit(NULO)) for c in negocio]), 256),
+            F.sha2(
+                F.concat_ws("|", *[F.coalesce(F.col(columna), F.lit(MARCADOR_NULO)) for columna in columnas_negocio]),
+                256,
+            ),
         )
     )
 
-    destino = f"s3://{bucket}/bronze/{entidad}/fuente={fuente}/lote={lote}/"
-    out.write.mode("overwrite").option("compression", "snappy").parquet(destino)
-    n = spark.read.parquet(destino).count()
-    resumen[entidad] = n
-    logger.info("%s: %d filas -> %s", entidad, n, destino)
+    ruta_destino = f"s3://{bucket}/bronze/{entidad}/fuente={fuente}/lote={lote}/"
+    datos_bronze.write.mode("overwrite").option("compression", "snappy").parquet(ruta_destino)
+    filas_escritas = spark.read.parquet(ruta_destino).count()
+    filas_por_entidad[entidad] = filas_escritas
+    logger.info("%s: %d filas -> %s", entidad, filas_escritas, ruta_destino)
 
-logger.info("Resumen: %s", resumen)
+logger.info("Resumen: %s", filas_por_entidad)
 job.commit()
