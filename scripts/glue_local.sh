@@ -6,6 +6,8 @@
 # Uso:
 #   scripts/glue_local.sh extract_neon [--entidades a,b] [--fecha_ingesta AAAA-MM-DD]
 #   scripts/glue_local.sh to_bronze    [--fuente drive --entidades x,y --lote catalogos_inicial]
+#   scripts/glue_local.sh to_bronze --fuente lote_01 --entidades factura,detalle_factura,pago_factura,cliente --lote lote_01
+#   scripts/glue_local.sh to_bronze --fuente lote_02 --entidades factura,cliente --lote lote_02
 #
 # Los argumentos extra pisan los valores por defecto (los mismos de infra/modules/etl).
 set -euo pipefail

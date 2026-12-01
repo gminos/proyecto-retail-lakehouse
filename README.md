@@ -44,7 +44,10 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
 - **Landing:** guarda el dato tal cual llega (CSV). Los `.xlsx` se convierten a CSV porque Glue no lee Excel;
   el original se conserva en `landing/_originales/`.
 - **Bronze:** Parquet con las columnas de control `_origen`, `_fuente`, `_lote`, `_fecha_ingesta` y `_hash_registro`
-  (SHA-256 de las columnas de negocio). Sin limpieza ni deduplicación.
+  (SHA-256 de las columnas de negocio). Sin limpieza ni deduplicación. `to_bronze` escoge el lector por la extensión
+  de los archivos de landing (`.csv` o `.jsonl`) y lee todo como texto. En `lote_02/ventas.jsonl`, `detalle` y `pagos`
+  se guardan como texto JSON (`to_json`, conservando los `null`) y las columnas siguen en camelCase: silver las separa
+  en filas y las pasa a snake_case.
 - **Conexión a Neon:** los jobs y el generador de datos de ejemplo usan el rol `ceiba_lector`, que solo puede
   hacer `SELECT` sobre el esquema `retail` (y además tiene `default_transaction_read_only = on`). Su conexión vive en
   Secrets Manager como JSON (`host`, `port`, `dbname`, `username`, `password`, `sslmode=require`) y se lee en
