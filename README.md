@@ -7,7 +7,11 @@ una cadena ficticia de 150 tiendas en 62 municipios de Colombia.
 Neon (modelo estrella) → API Gateway + Lambda → tablero web (Next.js en Vercel).
 Orquestación con Step Functions e infraestructura con Terraform.
 
-**Tablero:** https://ceiba-tablero.vercel.app (prototipo del Avance 1 con datos de ejemplo).
+**Tablero:** https://ceiba-tablero.vercel.app (ventas desde la API sobre Neon dw, con corte a agosto de 2026).
+
+![Tablero de ventas de Ceiba: KPIs, filtros y ranking de tiendas](docs/img/tablero.png)
+
+[Ver el tablero completo](docs/img/tablero_completo.png): metas, tiendas abiertas, mapa, canales y medios de pago, día × hora, categorías y marcas.
 
 ## Estructura
 ```
