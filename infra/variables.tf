@@ -14,6 +14,24 @@ variable "alert_email" {
   type        = string
 }
 
+variable "api_origen_permitido" {
+  description = "Único origen al que CORS deja llamar la API (el tablero en Vercel)"
+  type        = string
+  default     = "https://ceiba-tablero.vercel.app"
+}
+
+variable "api_limite_solicitudes_por_segundo" {
+  description = "Throttling de la API: solicitudes por segundo sostenidas"
+  type        = number
+  default     = 10
+}
+
+variable "api_limite_rafaga" {
+  description = "Throttling de la API: máximo de solicitudes en una ráfaga"
+  type        = number
+  default     = 20
+}
+
 variable "entidades_neon" {
   description = "Tablas del esquema retail que se extraen a landing"
   type        = list(string)

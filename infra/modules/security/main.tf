@@ -55,7 +55,8 @@ resource "aws_iam_role_policy" "glue_inline" {
   policy = data.aws_iam_policy_document.glue_inline.json
 }
 
-# ---------- Rol base para las Lambdas (ingest-drive, xlsx-to-csv, api-kpis: semana 2) ----------
+# ---------- Rol base para las Lambdas de ingesta (ingest-drive, xlsx-to-csv) ----------
+# La Lambda de la API tiene su propio rol, con menos permisos, en el módulo api.
 data "aws_iam_policy_document" "lambda_assume" {
   statement {
     actions = ["sts:AssumeRole"]

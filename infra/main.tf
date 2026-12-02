@@ -62,6 +62,15 @@ module "etl" {
   entidades_catalogo = var.entidades_catalogo
 }
 
+module "api" {
+  source                         = "./modules/api"
+  project                        = var.project
+  origen_permitido               = var.api_origen_permitido
+  limite_solicitudes_por_segundo = var.api_limite_solicitudes_por_segundo
+  limite_rafaga                  = var.api_limite_rafaga
+  paquete_lambda                 = "${path.root}/build/api_lambda.zip"
+}
+
 module "observability" {
   source      = "./modules/observability"
   project     = var.project
