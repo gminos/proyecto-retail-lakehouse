@@ -6,7 +6,8 @@ variable "entidades" { type = list(string) }
 
 locals {
   capas = ["landing", "bronze", "silver", "gold"]
-  # Crawlers solo para landing y bronze: las tablas Iceberg de silver las registra el job to_silver
+  # Crawlers solo para landing y bronze: las tablas Iceberg de silver y gold las registran los jobs
+  # to_silver y to_gold
   capas_con_crawler = ["landing", "bronze"]
 }
 

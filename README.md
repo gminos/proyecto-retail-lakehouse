@@ -12,7 +12,8 @@ Orquestación con Step Functions e infraestructura con Terraform.
 ## Estructura
 ```
 infra/            Terraform (módulos storage, security, catalog, etl, api, observability)
-etl/glue_jobs/    Jobs PySpark de Glue (extract_neon, to_bronze, to_silver)
+etl/glue_jobs/    Jobs PySpark de Glue (extract_neon, to_bronze, to_silver, to_gold, gold_to_neon)
+etl/sql/         Esquema de la estrella en Neon dw y rol de carga ceiba_cargador
 api/              Lambda de la API (GET /ventas/tienda-mes-canal) sobre Neon dw, ver api/README.md
 scripts/          Restore de Neon, conversión de catálogos .xlsx, carga full, datos de ejemplo del tablero
 docs/             Consultas de validación en Athena y contrato de la API (openapi.yaml)
@@ -59,13 +60,21 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
    ```
    Volver a correrlo con los mismos lotes no cambia nada. Las tablas Iceberg se registran solas en `ceiba_silver`
    (no hace falta crawler) y cada corrida deja sus conteos en `ceiba_silver.control_calidad`.
-8. Validar en Athena: `docs/consultas_athena.sql`
-9. API sobre Neon dw: rol de solo lectura `ceiba_api` y su secreto con `./scripts/configurar_api_neon_dw.sh`.
+8. Gold y Neon dw (segundo proyecto de Neon, `NEON_DW_URL` en `.env`):
+   ```bash
+   ./scripts/configurar_neon_dw.sh                   # una vez: esquema gold, rol ceiba_cargador y secreto ceiba/neon-dw
+   aws glue start-job-run --job-name ceiba-to-gold      # silver -> estrella en ceiba_gold (S3, Iceberg)
+   aws glue start-job-run --job-name ceiba-gold-to-neon # ceiba_gold -> Neon dw con INSERT ... ON CONFLICT
+   ```
+   `ceiba-to-gold` falla si la venta o el número de facturas no cuadran con silver; `ceiba-gold-to-neon` falla si
+   una tabla de Neon no queda con las mismas filas que gold.
+9. Validar en Athena: `docs/consultas_athena.sql`
+10. API sobre Neon dw: rol de solo lectura `ceiba_api` y su secreto con `./scripts/configurar_api_neon_dw.sh`.
    La URL pública sale de `terraform -chdir=infra output -raw api_url` y el contrato está en `docs/openapi.yaml`.
    Código, pruebas, despliegue y comprobaciones de CORS y throttling en `api/README.md`.
-10. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
+11. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
    regeneran desde Neon con `scripts/generar_mock.py`.
-11. Al sustentar: `terraform -chdir=infra destroy`
+12. Al sustentar: `terraform -chdir=infra destroy`
 
 ## Decisiones
 - **Región `us-east-2`:** la cuenta AWS (plan gratuito con "Projects") solo permite crear recursos en esa región.
@@ -97,6 +106,25 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
   guarda `_lote`, `_fecha_ingesta`, `_hash_registro`, `_prioridad` (orden de llegada del lote) y `_hash_contenido`
   (SHA-256 de las columnas ya tipadas). El upsert es un `MERGE INTO` por llave de negocio que solo actualiza cuando
   la versión que llega es estrictamente más nueva, por eso repetir un lote no cambia nada.
+- **Gold (modelo estrella):** tablas Iceberg en `ceiba_gold`, recalculadas completas desde silver en cada corrida
+  (`createOrReplace` es atómico). Silver guarda la historia y el upsert; gold es una vista materializada de silver.
+  - Hechos con grano declarado: `fact_venta_linea` (una fila por línea de factura **emitida**; las anuladas no son
+    venta), `fact_pago` (una fila por pago de factura emitida) y `fact_meta_venta` (tienda × mes). Los dos primeros
+    van particionados por `anio` / `mes` en hora de Colombia.
+  - Dimensiones desnormalizadas: `dim_fecha` (generada, con festivos, día ISO y fin de semana), `dim_tienda` (zona,
+    municipio, departamento, región y coordenadas), `dim_producto` (categoría, categoría padre y marca), `dim_cliente`,
+    `dim_canal` y `dim_medio_pago`.
+  - `dim_cliente` no tiene nombres, correo, celular ni fecha de nacimiento: el documento queda solo como SHA-256
+    (`documento_hash`) y la edad como rango. Las facturas sin cliente apuntan a la fila "consumidor final".
+  - Llaves sustitutas deterministas: los primeros 8 bytes del SHA-256 de la llave de negocio como `bigint`. La misma
+    tienda, producto o factura tiene siempre la misma llave, así los lotes nuevos no la cambian.
+  - `venta_total` es lo que paga el cliente (IVA incluido) y `venta_neta = venta_total - iva`, igual que el tablero.
+- **Carga a Neon dw:** el job escribe por JDBC en una tabla de paso (esquema `carga`) y en una transacción hace
+  `INSERT ... ON CONFLICT DO UPDATE ... WHERE ... IS DISTINCT FROM` (solo toca las filas que cambiaron) y borra los
+  hechos que ya no están en gold (una factura anulada después deja de ser venta). Los hechos se cargan un mes a la
+  vez, para que la tabla de paso nunca tenga más de un mes en el plan gratuito de Neon. Las dimensiones no se borran.
+  Roles en Neon dw: el dueño crea el esquema (`etl/sql/neon_dw_esquema.sql`), `ceiba_cargador` solo lee y escribe
+  filas de gold, y `ceiba_api` solo lee gold. Cada uno tiene su secreto (`ceiba/neon-dw`, `ceiba/neon-dw-api`).
 
 ### Reglas de calidad de silver
 | Caso | Regla |
@@ -125,6 +153,22 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
 El resto de maestros y catálogos pasa sin cambios (festivos 72, DIVIPOLA 62, tienda 150, producto 3.465, etc.).
 Comprobaciones: ninguna llave repetida en silver, y en las 727.721 facturas el total cuadra con la suma de su detalle
 y de sus pagos. De las 641.718 facturas emitidas del dump, 198 llegaron anuladas en los lotes (quedan 641.520).
+
+### Conteos silver → gold → Neon dw (corrida del 1-dic-2026)
+| Tabla | Gold (S3) | Neon dw | Origen en silver |
+|---|---:|---:|---|
+| fact_venta_linea | 2.630.521 | 2.630.521 | líneas de las 720.208 facturas emitidas (quedan fuera las 7.513 anuladas) |
+| fact_pago | 747.710 | 747.710 | pagos de facturas emitidas |
+| fact_meta_venta | 3.508 | 3.508 | metas_venta |
+| dim_cliente | 122.368 | 122.368 | 122.367 clientes + consumidor final |
+| dim_producto | 3.465 | 3.465 | producto |
+| dim_tienda | 150 | 150 | tienda |
+| dim_fecha | 1.461 | 1.461 | 2024-01-01 a 2027-12-31 |
+| dim_medio_pago / dim_canal | 7 / 4 | 7 / 4 | catálogos |
+
+Cuadre: venta total de gold = venta de las facturas emitidas en silver = suma de los pagos = $109.992.260.304,71.
+Ningún hecho sin dimensión. Las llaves de Spark coinciden con las de Python (`int.from_bytes(sha256[:8])`).
+Volver a correr `ceiba-gold-to-neon` no escribe ni borra nada. Neon dw ocupa 583 MB, casi todo `fact_venta_linea`.
 
 ## Estado (Avance 1)
 - [x] Base restaurada en Neon (623 MB, conteos idénticos al LEEME del docente)

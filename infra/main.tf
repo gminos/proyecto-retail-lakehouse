@@ -52,14 +52,15 @@ module "catalog" {
 }
 
 module "etl" {
-  source             = "./modules/etl"
-  project            = var.project
-  lakehouse_bucket   = module.storage.lakehouse_bucket_name
-  scripts_bucket     = module.storage.athena_bucket_name
-  glue_role_arn      = module.security.glue_role_arn
-  neon_secret_name   = module.security.neon_oltp_secret_name
-  entidades_neon     = var.entidades_neon
-  entidades_catalogo = var.entidades_catalogo
+  source              = "./modules/etl"
+  project             = var.project
+  lakehouse_bucket    = module.storage.lakehouse_bucket_name
+  scripts_bucket      = module.storage.athena_bucket_name
+  glue_role_arn       = module.security.glue_role_arn
+  neon_secret_name    = module.security.neon_oltp_secret_name
+  neon_dw_secret_name = module.security.neon_dw_secret_name
+  entidades_neon      = var.entidades_neon
+  entidades_catalogo  = var.entidades_catalogo
 }
 
 module "api" {
