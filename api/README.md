@@ -2,7 +2,7 @@
 
 Lambda en Python 3.12 detrás de API Gateway (HTTP API, payload 2.0). Lee la estrella de Neon dw con el
 rol de solo lectura `ceiba_api` y devuelve **la misma forma** que los archivos de ejemplo de
-`web/public/data/mock/`, así el tablero solo cambia la URL (`NEXT_PUBLIC_URL_DATOS`).
+`web/public/data/mock/`, así el tablero solo cambia la URL (`NEXT_PUBLIC_URL_API`, ver el paso 11 del README principal).
 
 | Método y ruta | Devuelve | Grano |
 |---|---|---|

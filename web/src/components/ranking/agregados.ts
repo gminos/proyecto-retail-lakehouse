@@ -1,5 +1,5 @@
 import { enPeriodo, filtrarVentas, tiendaPasa, type FiltrosTablero } from "@/lib/datos/filtros";
-import { MES_FIN } from "@/lib/datos/periodo";
+import { MES_FIN_MOCK, ultimoMes } from "@/lib/datos/periodo";
 import type { MetaTiendaMes, Tienda, VentaTiendaMesCanal } from "@/lib/datos/tipos";
 
 export const TOP = 10;
@@ -101,8 +101,10 @@ export function cumplimientoTiendas(
   tiendas: Tienda[],
   filtros: FiltrosTablero,
 ): Cumplimiento {
-  // Hay metas para todo 2026 pero ventas solo hasta MES_FIN: sin "hasta", se corta ahí.
-  const sinCanal: FiltrosTablero = { ...filtros, cod_canal: undefined, hasta: filtros.hasta ?? MES_FIN };
+  // Hay metas para todo 2026 pero ventas solo hasta el último mes cargado: sin "hasta", se corta ahí
+  // (si no, las metas de meses sin ventas bajarían el cumplimiento).
+  const corte = filtros.hasta ?? ultimoMes(ventas) ?? MES_FIN_MOCK;
+  const sinCanal: FiltrosTablero = { ...filtros, cod_canal: undefined, hasta: corte };
   const porCodigo = new Map(tiendas.map((t) => [t.cod_tienda, t]));
 
   const metaPorTienda = new Map<string, number>();

@@ -74,6 +74,12 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
    Código, pruebas, despliegue y comprobaciones de CORS y throttling en `api/README.md`.
 11. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
    regeneran desde Neon con `scripts/generar_mock.py`.
+   **Datos desde la API:** con `NEXT_PUBLIC_URL_API=<api_url>` (sin la ruta), los archivos que ya tienen endpoint
+   (`ENDPOINTS_API` en `web/src/lib/datos/config.ts`; hoy `ventas_tienda_mes_canal` → `/ventas/tienda-mes-canal`)
+   se piden a la API y el resto sigue saliendo del mock. La API solo acepta por CORS a
+   `https://ceiba-tablero.vercel.app`, así que la variable va **solo en el entorno Production de Vercel**; en local y
+   en las vistas previas se deja sin definir y el tablero usa el mock. El último mes del filtro de periodo sale de las
+   ventas cargadas, así que los lotes nuevos aparecen solos.
 12. Al sustentar: `terraform -chdir=infra destroy`
 
 ## Decisiones

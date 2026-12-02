@@ -4,9 +4,10 @@ import { useId, useMemo, type ReactNode } from "react";
 import { ErrorDatos } from "@/components/estado/ErrorDatos";
 import { departamentosDe } from "@/lib/datos/estadoFiltros";
 import { useFiltros } from "@/lib/datos/FiltrosContexto";
-import { MES_FIN, MES_INICIO, MESES_DISPONIBLES, nombreMes } from "@/lib/datos/periodo";
+import { nombreMes } from "@/lib/datos/periodo";
 import type { FormatoTienda } from "@/lib/datos/tipos";
 import { useDatos } from "@/lib/datos/useDatos";
+import { usePeriodo } from "@/lib/datos/usePeriodo";
 
 const FORMATOS: { valor: FormatoTienda; nombre: string }[] = [
   { valor: "SUPER", nombre: "Súper" },
@@ -22,6 +23,7 @@ export function BarraFiltros() {
   const zonas = useDatos("zonas");
   const canales = useDatos("canales");
   const tiendas = useDatos("tiendas");
+  const periodo = usePeriodo();
 
   const departamentos = useMemo(
     () => (tiendas.datos ? departamentosDe(tiendas.datos, filtros.cod_zona) : []),
@@ -45,8 +47,8 @@ export function BarraFiltros() {
     tiendas.reintentar();
   };
 
-  const desde = filtros.desde ?? MES_INICIO;
-  const hasta = filtros.hasta ?? MES_FIN;
+  const desde = filtros.desde ?? periodo.inicio;
+  const hasta = filtros.hasta ?? periodo.fin;
 
   return (
     <div className="flex flex-col gap-3">
@@ -54,7 +56,7 @@ export function BarraFiltros() {
         <Campo etiqueta="Desde">
           {(id) => (
             <select id={id} className={CLASE_SELECT} value={desde} onChange={(e) => cambiarFiltro("desde", e.target.value)}>
-              {MESES_DISPONIBLES.map((m) => (
+              {periodo.meses.map((m) => (
                 <option key={m} value={m}>
                   {nombreMes(m)}
                 </option>
@@ -66,7 +68,7 @@ export function BarraFiltros() {
         <Campo etiqueta="Hasta">
           {(id) => (
             <select id={id} className={CLASE_SELECT} value={hasta} onChange={(e) => cambiarFiltro("hasta", e.target.value)}>
-              {MESES_DISPONIBLES.filter((m) => m >= desde).map((m) => (
+              {periodo.meses.filter((m) => m >= desde).map((m) => (
                 <option key={m} value={m}>
                   {nombreMes(m)}
                 </option>

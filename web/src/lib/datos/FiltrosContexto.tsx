@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { aplicarCambio } from "./estadoFiltros";
 import type { FiltrosTablero } from "./filtros";
+import { usePeriodo } from "./usePeriodo";
 
 interface ContextoFiltros {
   /** Filtros activos; un campo ausente no filtra. Pasar tal cual a `filtrarVentas`, `tiendaPasa`, etc. */
@@ -18,10 +19,14 @@ const SIN_FILTROS: FiltrosTablero = {};
 /** Estado de filtros compartido por todas las secciones del tablero. */
 export function FiltrosProvider({ children }: { children: ReactNode }) {
   const [filtros, setFiltros] = useState<FiltrosTablero>(SIN_FILTROS);
+  const { inicio, fin } = usePeriodo();
 
-  const cambiarFiltro = useCallback<ContextoFiltros["cambiarFiltro"]>((campo, valor) => {
-    setFiltros((previos) => aplicarCambio(previos, campo, valor));
-  }, []);
+  const cambiarFiltro = useCallback<ContextoFiltros["cambiarFiltro"]>(
+    (campo, valor) => {
+      setFiltros((previos) => aplicarCambio(previos, campo, valor, { inicio, fin }));
+    },
+    [inicio, fin],
+  );
 
   const limpiar = useCallback(() => setFiltros(SIN_FILTROS), []);
 

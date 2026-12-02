@@ -1,5 +1,5 @@
 import type { FiltrosTablero } from "./filtros";
-import { MES_FIN, MES_INICIO } from "./periodo";
+import type { Periodo } from "./periodo";
 import type { Tienda } from "./tipos";
 
 /**
@@ -10,13 +10,14 @@ export function aplicarCambio<C extends keyof FiltrosTablero>(
   previos: FiltrosTablero,
   campo: C,
   valor: FiltrosTablero[C] | null,
+  periodo: Pick<Periodo, "inicio" | "fin">,
 ): FiltrosTablero {
   const siguientes: FiltrosTablero = { ...previos };
   const vacio =
     valor === null ||
     valor === "" ||
-    (campo === "desde" && valor === MES_INICIO) ||
-    (campo === "hasta" && valor === MES_FIN);
+    (campo === "desde" && valor === periodo.inicio) ||
+    (campo === "hasta" && valor === periodo.fin);
   if (vacio) delete siguientes[campo];
   else siguientes[campo] = valor as FiltrosTablero[C];
 
