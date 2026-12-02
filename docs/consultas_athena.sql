@@ -45,6 +45,29 @@ FROM ceiba_silver.control_calidad
 WHERE fecha_proceso = (SELECT max(fecha_proceso) FROM ceiba_silver.control_calidad)
 ORDER BY entidad, regla;
 
+-- Cuadre bronze - descartadas = escritas, por entidad, en la última corrida de cada una (esperado: sin filas)
+-- "descartadas" suma todas las reglas que quitan filas (incluye ya_estaba_en_silver_descartada al repetir un lote)
+WITH ultima AS (SELECT entidad, max(fecha_proceso) AS fecha_proceso FROM ceiba_silver.control_calidad GROUP BY entidad),
+     conteos AS (
+       SELECT c.entidad,
+              max(CASE WHEN regla = 'filas_bronze' THEN filas END) AS bronze,
+              sum(CASE WHEN regla LIKE '%descartad%' THEN filas ELSE 0 END) AS descartadas,
+              sum(CASE WHEN regla IN ('insertada', 'version_nueva_reemplaza') THEN filas ELSE 0 END) AS escritas
+       FROM ceiba_silver.control_calidad c JOIN ultima u ON u.entidad = c.entidad AND u.fecha_proceso = c.fecha_proceso
+       GROUP BY c.entidad)
+SELECT entidad, bronze, descartadas, escritas, bronze - descartadas - escritas AS diferencia
+FROM conteos WHERE bronze - descartadas - escritas <> 0;
+
+-- Facturas por lote: bronze vs silver (lo que falta en silver son duplicados o versiones reemplazadas)
+WITH bronze AS (SELECT lote, count(*) AS filas FROM ceiba_bronze.factura GROUP BY lote),
+     silver AS (SELECT _lote, count(*) AS filas, count_if(estado = 'A') AS anuladas FROM ceiba_silver.factura GROUP BY _lote)
+SELECT bronze.lote, bronze.filas AS bronze, silver.filas AS silver, silver.anuladas
+FROM bronze LEFT JOIN silver ON silver._lote = bronze.lote ORDER BY 1;
+
+-- Códigos DANE de 4 dígitos que silver completa con el cero inicial (clientes, por lote)
+SELECT lote, count_if(length(coalesce(cod_municipio_dane, codmunicipiodane)) = 4) AS dane_4_digitos
+FROM ceiba_bronze.cliente GROUP BY lote ORDER BY 1;
+
 -- Ninguna llave repetida en silver (filas = llaves)
 SELECT count(*) AS filas, count(DISTINCT (cod_tienda, prefijo, numero)) AS llaves FROM ceiba_silver.factura;
 SELECT count(*) AS filas, count(DISTINCT (cod_tienda, prefijo, numero, linea)) AS llaves FROM ceiba_silver.detalle_factura;
