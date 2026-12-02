@@ -35,6 +35,13 @@ logging.basicConfig(
 )
 logger = logging.getLogger("ceiba.extract_neon")
 
+# Formatos y zona horaria en variables, no sueltos donde se usan
+ZONA_HORARIA = "America/Bogota"
+FORMATO_FECHA_INGESTA = "%Y-%m-%d"  # Python (strftime): nombre de la partición fecha_ingesta=
+# Spark (CSV de landing): instantes con su offset explícito y fechas en ISO
+FORMATO_MARCA_TIEMPO = "yyyy-MM-dd HH:mm:ssXXX"
+FORMATO_FECHA = "yyyy-MM-dd"
+
 parametros = getResolvedOptions(sys.argv, ["JOB_NAME", "bucket", "secret_name", "entidades", "fecha_ingesta"])
 
 spark_context = SparkContext.getOrCreate()
@@ -47,7 +54,7 @@ job.init(parametros["JOB_NAME"], parametros)
 
 fecha_ingesta = parametros["fecha_ingesta"]
 if fecha_ingesta == "auto":
-    fecha_ingesta = datetime.now(ZoneInfo("America/Bogota")).strftime("%Y-%m-%d")
+    fecha_ingesta = datetime.now(ZoneInfo(ZONA_HORARIA)).strftime(FORMATO_FECHA_INGESTA)
 
 
 def leer_conexion(secret_name: str) -> dict:
@@ -112,8 +119,8 @@ for tabla, ruta_destino in rutas_destino.items():
     (
         datos_tabla.write.mode("append")
         .option("header", True)
-        .option("timestampFormat", "yyyy-MM-dd HH:mm:ssXXX")
-        .option("dateFormat", "yyyy-MM-dd")
+        .option("timestampFormat", FORMATO_MARCA_TIEMPO)
+        .option("dateFormat", FORMATO_FECHA)
         .option("escape", '"')
         .csv(ruta_destino)
     )

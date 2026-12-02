@@ -86,6 +86,19 @@ job.init(parametros["JOB_NAME"], parametros)
 fecha_proceso = datetime.now(UTC)
 MARCADOR_NULO = "∅"
 
+# Formatos de fecha y zona horaria en variables, no sueltos donde se usan (patrones de Spark)
+ZONA_HORARIA = "America/Bogota"
+FORMATO_FECHA = "yyyy-MM-dd"
+FORMATO_HORA = "HH:mm"
+# Cada fuente trae las marcas de tiempo distinto:
+#   neon 2025-06-08 21:36:53Z · lote_01 2026-07-12 17:04:06-05 · lote_02 2026-08-19T16:34:26Z
+FORMATOS_MARCA_TIEMPO = [
+    "yyyy-MM-dd HH:mm:ssX",
+    "yyyy-MM-dd'T'HH:mm:ssX",
+    "yyyy-MM-dd HH:mm:ss.SSSX",
+    "yyyy-MM-dd'T'HH:mm:ss.SSSX",
+]
+
 
 # ---------------------------------------------------------------------------
 # Conversión de tipos. Todas reciben el nombre de la columna en bronze (ya en snake_case).
@@ -108,24 +121,18 @@ def booleano(columna: str):
 
 
 def fecha(columna: str):
-    return F.to_date(F.substring(texto(columna), 1, 10), "yyyy-MM-dd")
+    return F.to_date(F.substring(texto(columna), 1, 10), FORMATO_FECHA)
 
 
 def marca_tiempo(columna: str):
-    """Instante con zona horaria. Cada fuente trae un formato distinto:
-    neon 2025-06-08 21:36:53Z · lote_01 2026-07-12 17:04:06-05 · lote_02 2026-08-19T16:34:26Z"""
+    """Instante con zona horaria: prueba cada formato de FORMATOS_MARCA_TIEMPO hasta que uno sirva."""
     valor = texto(columna)
-    return F.coalesce(
-        F.to_timestamp(valor, "yyyy-MM-dd HH:mm:ssX"),
-        F.to_timestamp(valor, "yyyy-MM-dd'T'HH:mm:ssX"),
-        F.to_timestamp(valor, "yyyy-MM-dd HH:mm:ss.SSSX"),
-        F.to_timestamp(valor, "yyyy-MM-dd'T'HH:mm:ss.SSSX"),
-    )
+    return F.coalesce(*[F.to_timestamp(valor, formato) for formato in FORMATOS_MARCA_TIEMPO])
 
 
 def hora(columna: str):
     """Neon guarda la hora del horario como 1970-01-01 07:00:00Z: se deja solo HH:mm."""
-    return F.date_format(marca_tiempo(columna), "HH:mm")
+    return F.date_format(marca_tiempo(columna), FORMATO_HORA)
 
 
 def codigo_dane(columna: str, digitos: int = 5):
@@ -514,7 +521,7 @@ def enriquecer(entidad: str, datos: DataFrame) -> DataFrame:
             "municipio_en_divipola", F.coalesce("municipio_en_divipola", F.lit(False))
         )
     elif entidad == "factura":
-        hora_colombia = F.from_utc_timestamp("fecha_hora", "America/Bogota")
+        hora_colombia = F.from_utc_timestamp("fecha_hora", ZONA_HORARIA)
         datos = (
             datos.withColumn("es_consumidor_final", F.col("cliente_num_doc").isNull())
             .withColumn("en_contingencia", F.col("cufe").isNull())
