@@ -499,6 +499,8 @@ def enriquecer(entidad: str, datos: DataFrame) -> DataFrame:
         )
         registrar(entidad, "coordenadas_imputadas_del_municipio", datos.filter("coordenadas_imputadas").count())
     elif entidad == "metas_venta":
+        # Celdas vacías del Excel: esa tienda no tiene meta ese mes (no es una meta en cero)
+        registrar(entidad, "meta_vacia_descartada", datos.filter(F.col("meta_venta").isNull()).count())
         datos = datos.filter(F.col("meta_venta").isNotNull())
         tiendas = spark.table(tabla_silver("tienda")).select("cod_tienda")
         metas_sin_tienda = datos.join(tiendas, "cod_tienda", "left_anti")

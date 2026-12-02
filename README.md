@@ -135,10 +135,10 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
 | Maestros y catálogos sin `updated_at` | Gana el lote más nuevo |
 | Detalle y pagos | Siguen a su factura: toman las líneas del lote más reciente que las traiga, sin pasar del lote de la versión ganadora. lote_01 manda algunas anulaciones solo con el encabezado; ahí se conservan las líneas del dump. Sin factura en silver = huérfano, se descarta |
 | Fechas | Cada fuente trae un formato (`2025-06-08 21:36:53Z`, `2026-07-12 17:04:06-05`, `2026-08-19T16:34:26Z`): todas pasan a `timestamp` (instante en UTC). `anio` y `mes` se calculan en hora de Colombia |
-| Código DANE | Ceros a la izquierda hasta 5 dígitos (`5001` → `05001`); el departamento a 2. Pasa en DIVIPOLA, tiendas y clientes (215 clientes del dump y de lote_01 y 4 de lote_02) |
+| Código DANE | Ceros a la izquierda hasta 5 dígitos (`5001` → `05001`); el departamento a 2. Pasa en DIVIPOLA, tiendas y clientes (209 clientes del dump, 6 de lote_01 y 4 de lote_02) |
 | Campos vacíos | La cadena vacía pasa a `NULL`. Factura sin cliente = consumidor final (`es_consumidor_final`); sin CUFE = contingencia (`en_contingencia`) |
 | Tiendas sin coordenadas | Se usan las del municipio en DIVIPOLA y se marca `coordenadas_imputadas` (6 tiendas, entre ellas LOR001) |
-| Metas | El Excel trae un mes por columna: pasa a una fila por tienda y mes. Se descartan las metas vacías y las de tiendas que no existen (BOG025) |
+| Metas | El Excel trae un mes por columna: pasa a una fila por tienda y mes. Se descartan las celdas vacías (`meta_vacia_descartada`, 115: esa tienda no tiene meta ese mes, no es una meta en cero) y las de tiendas que no existen (`meta_de_tienda_inexistente_descartada`, 1 de BOG025) |
 | Festivos | Llave `fecha + nombre`: el 30-jun-2025 caen dos festivos |
 
 ### Conteos bronze → silver (corrida completa del 1-dic-2026, `ceiba_silver.control_calidad`)
@@ -151,6 +151,17 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
 | metas_venta | 3.624 (151 tiendas × 24 meses) | 0 | 0 | 0 | — | 3.508 (1 de BOG025 y 115 vacías) |
 
 El resto de maestros y catálogos pasa sin cambios (festivos 72, DIVIPOLA 62, tienda 150, producto 3.465, etc.).
+En todas las entidades, bronze − descartadas = filas escritas en silver (consulta de cuadre en `docs/consultas_athena.sql`).
+
+Facturas por lote (en silver, `_lote` es el lote de la versión que ganó):
+
+| Lote | Bronze | Silver | Anuladas en silver |
+|---|---:|---:|---:|
+| full_inicial (dump de Neon) | 648.246 | 648.048 | 6.528 |
+| lote_01 (julio, CSV) | 40.419 | 39.940 | 510 |
+| lote_02 (agosto, JSON Lines) | 40.210 | 39.733 | 475 |
+
+Del dump faltan 198 facturas en silver: son las que un lote reemplazó por su versión anulada (`updated_at` posterior).
 Comprobaciones: ninguna llave repetida en silver, y en las 727.721 facturas el total cuadra con la suma de su detalle
 y de sus pagos. De las 641.718 facturas emitidas del dump, 198 llegaron anuladas en los lotes (quedan 641.520).
 
