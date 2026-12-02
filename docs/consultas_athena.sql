@@ -65,3 +65,37 @@ LEFT JOIN pagos USING (cod_tienda, prefijo, numero);
 -- Venta neta (total - IVA) de facturas emitidas por mes, en hora de Colombia
 SELECT anio, mes, count(*) AS facturas, sum(total - iva) AS venta_neta
 FROM ceiba_silver.factura WHERE estado = 'E' GROUP BY 1, 2 ORDER BY 1, 2;
+
+-- Avance 2 · gold (modelo estrella, ceiba_gold)
+-- Filas por tabla
+SELECT 'fact_venta_linea' AS tabla, count(*) AS filas FROM ceiba_gold.fact_venta_linea
+UNION ALL SELECT 'fact_pago', count(*) FROM ceiba_gold.fact_pago
+UNION ALL SELECT 'fact_meta_venta', count(*) FROM ceiba_gold.fact_meta_venta
+UNION ALL SELECT 'dim_cliente', count(*) FROM ceiba_gold.dim_cliente
+UNION ALL SELECT 'dim_producto', count(*) FROM ceiba_gold.dim_producto
+UNION ALL SELECT 'dim_tienda', count(*) FROM ceiba_gold.dim_tienda
+UNION ALL SELECT 'dim_fecha', count(*) FROM ceiba_gold.dim_fecha;
+
+-- Gold cuadra con silver: facturas emitidas y venta total (esperado: las dos filas iguales)
+SELECT 'silver' AS capa, count(*) AS facturas, sum(total) AS venta_total FROM ceiba_silver.factura WHERE estado = 'E'
+UNION ALL
+SELECT 'gold', count(DISTINCT factura_key), sum(venta_total) FROM ceiba_gold.fact_venta_linea;
+
+-- Ningún hecho sin dimensión (esperado: 0 en todas)
+SELECT count_if(t.tienda_key IS NULL) AS sin_tienda, count_if(p.producto_key IS NULL) AS sin_producto,
+       count_if(c.cliente_key IS NULL) AS sin_cliente, count_if(f.fecha_key IS NULL) AS sin_fecha
+FROM ceiba_gold.fact_venta_linea v
+LEFT JOIN ceiba_gold.dim_tienda t ON t.tienda_key = v.tienda_key
+LEFT JOIN ceiba_gold.dim_producto p ON p.producto_key = v.producto_key
+LEFT JOIN ceiba_gold.dim_cliente c ON c.cliente_key = v.cliente_key
+LEFT JOIN ceiba_gold.dim_fecha f ON f.fecha_key = v.fecha_key;
+
+-- Venta neta por mes y canal sobre la estrella (la misma consulta que hace la API en Neon dw)
+SELECT t.cod_tienda, date_format(f.fecha, '%Y-%m') AS mes, c.cod_canal,
+       sum(v.venta_total) AS venta_total, sum(v.venta_neta) AS venta_neta,
+       count(DISTINCT v.factura_key) AS facturas, round(sum(v.cantidad), 2) AS unidades
+FROM ceiba_gold.fact_venta_linea v
+JOIN ceiba_gold.dim_tienda t ON t.tienda_key = v.tienda_key
+JOIN ceiba_gold.dim_fecha f ON f.fecha_key = v.fecha_key
+JOIN ceiba_gold.dim_canal c ON c.canal_key = v.canal_key
+GROUP BY 1, 2, 3 ORDER BY 1, 2, 3 LIMIT 20;

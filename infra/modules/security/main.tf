@@ -12,6 +12,15 @@ resource "aws_secretsmanager_secret" "neon_oltp" {
   recovery_window_in_days = 0 # borrado inmediato en destroy, permite recrear
 }
 
+# ---------- Secreto Neon dw (carga de gold) ----------
+# Conexión del rol ceiba_cargador al Neon proyecto 2 (dw): escribe filas en el esquema gold.
+# Igual que el anterior, el valor lo carga scripts/configurar_neon_dw.sh.
+resource "aws_secretsmanager_secret" "neon_dw" {
+  name                    = "${var.project}/neon-dw"
+  description             = "Conexión de carga (ceiba_cargador) al Neon proyecto 2 (dw), en JSON"
+  recovery_window_in_days = 0
+}
+
 # ---------- Rol para los jobs de Glue y los crawlers ----------
 data "aws_iam_policy_document" "glue_assume" {
   statement {
@@ -43,9 +52,9 @@ data "aws_iam_policy_document" "glue_inline" {
     ]
   }
   statement {
-    sid       = "LeerSecretoNeon"
+    sid       = "LeerSecretosNeon"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.neon_oltp.arn]
+    resources = [aws_secretsmanager_secret.neon_oltp.arn, aws_secretsmanager_secret.neon_dw.arn]
   }
 }
 
@@ -81,3 +90,4 @@ output "glue_role_arn" { value = aws_iam_role.glue.arn }
 output "lambda_role_arn" { value = aws_iam_role.lambda.arn }
 output "neon_oltp_secret_name" { value = aws_secretsmanager_secret.neon_oltp.name }
 output "neon_oltp_secret_arn" { value = aws_secretsmanager_secret.neon_oltp.arn }
+output "neon_dw_secret_name" { value = aws_secretsmanager_secret.neon_dw.name }

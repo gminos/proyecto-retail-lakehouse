@@ -3,6 +3,7 @@ variable "lakehouse_bucket" { type = string }
 variable "scripts_bucket" { type = string }
 variable "glue_role_arn" { type = string }
 variable "neon_secret_name" { type = string }
+variable "neon_dw_secret_name" { type = string }
 variable "entidades_neon" { type = list(string) }
 variable "entidades_catalogo" { type = list(string) }
 
@@ -34,6 +35,19 @@ locals {
         "--datalake-formats" = "iceberg"
         "--lotes"            = "full_inicial,catalogos_inicial,lote_01,lote_02"
         "--entidades"        = "todas"
+      }
+    }
+    to_gold = {
+      descripcion = "silver -> gold: modelo estrella en Iceberg (hechos por anio/mes, dimensiones con llaves hash)"
+      args = {
+        "--datalake-formats" = "iceberg"
+      }
+    }
+    gold_to_neon = {
+      descripcion = "gold -> Neon dw: upsert (INSERT ... ON CONFLICT) un mes a la vez"
+      args = {
+        "--datalake-formats" = "iceberg"
+        "--secret_name"      = var.neon_dw_secret_name
       }
     }
   }

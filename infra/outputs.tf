@@ -26,6 +26,10 @@ output "neon_secret_name" {
   value = module.security.neon_oltp_secret_name
 }
 
+output "neon_dw_secret_name" {
+  value = module.security.neon_dw_secret_name
+}
+
 output "api_url" {
   description = "URL pública de la API (NEXT_PUBLIC_URL_DATOS del tablero)"
   value       = module.api.url
