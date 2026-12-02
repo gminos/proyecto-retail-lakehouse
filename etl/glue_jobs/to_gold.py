@@ -59,6 +59,7 @@ BASE_SILVER = "ceiba_silver"
 BASE_GOLD = "ceiba_gold"
 UBICACION_GOLD = f"s3://{bucket}/gold"
 ZONA_HORARIA = "America/Bogota"
+FORMATO_FECHA_KEY = "yyyyMMdd"  # patrón de Spark: 2026-07-14 -> 20260714
 
 configuracion_spark = (
     SparkConf()
@@ -106,7 +107,7 @@ def hora_colombia(columna: str) -> Column:
 
 def fecha_key(fecha: Column) -> Column:
     """AAAAMMDD como entero: 2026-07-14 -> 20260714."""
-    return F.date_format(fecha, "yyyyMMdd").cast("int")
+    return F.date_format(fecha, FORMATO_FECHA_KEY).cast("int")
 
 
 def guardar(tabla: str, datos: DataFrame, particionada: bool = False) -> int:

@@ -31,6 +31,8 @@ import openpyxl
 logger = logging.getLogger("ceiba.upload_catalogos")
 
 CATALOGOS = ["divipola_geografia", "festivos_colombia", "metas_venta"]
+ZONA_HORARIA = "America/Bogota"
+FORMATO_FECHA_INGESTA = "%Y-%m-%d"  # nombre de la partición fecha_ingesta=
 
 
 def snake(texto: str) -> str:
@@ -70,7 +72,7 @@ def xlsx_a_csv(ruta: Path) -> tuple[str, int]:
 def main():
     drive = Path(os.environ.get("DRIVE_DIR", Path.home() / "Downloads/proyecto_distribuida/drive"))
     bucket = os.environ.get("LAKEHOUSE_BUCKET") or sys.exit("Falta LAKEHOUSE_BUCKET (terraform output)")
-    fecha = os.environ.get("FECHA_INGESTA") or datetime.now(ZoneInfo("America/Bogota")).strftime("%Y-%m-%d")
+    fecha = os.environ.get("FECHA_INGESTA") or datetime.now(ZoneInfo(ZONA_HORARIA)).strftime(FORMATO_FECHA_INGESTA)
     s3 = boto3.client("s3")
 
     def particion(catalogo: str) -> str:

@@ -33,6 +33,7 @@ logger = logging.getLogger("ceiba.upload_lotes")
 # Colombia es UTC-5 todo el año (sin horario de verano). Se usa el desfase fijo porque
 # ZoneInfo("America/Bogota") falla en Windows si no está instalado el paquete tzdata.
 HORA_COLOMBIA = timezone(timedelta(hours=-5))
+FORMATO_FECHA_INGESTA = "%Y-%m-%d"
 
 # lote -> {archivo del Drive: entidad en landing}
 ARCHIVOS_POR_LOTE = {
@@ -70,7 +71,7 @@ def main():
         sys.exit(f"Lotes desconocidos: {lotes_desconocidos}. Disponibles: {list(ARCHIVOS_POR_LOTE)}")
 
     carpeta_drive = Path(os.environ.get("DRIVE_DIR", Path.home() / "Downloads/proyecto_distribuida/drive"))
-    fecha_ingesta = os.environ.get("FECHA_INGESTA") or datetime.now(HORA_COLOMBIA).strftime("%Y-%m-%d")
+    fecha_ingesta = os.environ.get("FECHA_INGESTA") or datetime.now(HORA_COLOMBIA).strftime(FORMATO_FECHA_INGESTA)
 
     # (archivo local, partición de destino en landing)
     cargas = [

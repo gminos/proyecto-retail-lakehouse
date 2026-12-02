@@ -45,6 +45,10 @@ logging.basicConfig(
 )
 logger = logging.getLogger("ceiba.to_bronze")
 
+# Formatos y zona horaria en variables, no sueltos donde se usan
+ZONA_HORARIA = "America/Bogota"
+FORMATO_FECHA_INGESTA = "%Y-%m-%d"  # Python (strftime): nombre de la partición fecha_ingesta=
+
 parametros = getResolvedOptions(sys.argv, ["JOB_NAME", "bucket", "fuente", "entidades", "fecha_ingesta", "lote"])
 
 spark_context = SparkContext.getOrCreate()
@@ -56,7 +60,7 @@ job.init(parametros["JOB_NAME"], parametros)
 bucket, fuente, lote = parametros["bucket"], parametros["fuente"], parametros["lote"]
 fecha_ingesta = parametros["fecha_ingesta"]
 if fecha_ingesta == "auto":
-    fecha_ingesta = datetime.now(ZoneInfo("America/Bogota")).strftime("%Y-%m-%d")
+    fecha_ingesta = datetime.now(ZoneInfo(ZONA_HORARIA)).strftime(FORMATO_FECHA_INGESTA)
 
 origen = "neon" if fuente == "neon" else "archivo"
 MARCADOR_NULO = "∅"  # marcador para que (a, null) y (null, a) no den el mismo hash
