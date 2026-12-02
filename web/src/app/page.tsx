@@ -7,7 +7,7 @@ import { SeccionDiaHora } from "@/components/dia-hora/SeccionDiaHora";
 import { SeccionMapa } from "@/components/mapa/SeccionMapa";
 import { SeccionMezcla } from "@/components/mezcla/SeccionMezcla";
 import { FiltrosProvider } from "@/lib/datos/FiltrosContexto";
-import { MES_FIN, nombreMes } from "@/lib/datos/periodo";
+import { CorteDatos, OrigenDatos } from "@/components/layout/OrigenDatos";
 
 export default function Home() {
   return (
@@ -20,6 +20,7 @@ export default function Home() {
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
             Venta neta de las 150 tiendas de la cadena en Colombia.
           </p>
+          <OrigenDatos />
         </div>
       </header>
 
@@ -57,7 +58,7 @@ export default function Home() {
 
       <footer className="border-t border-zinc-200 dark:border-zinc-800">
         <div className="mx-auto w-full max-w-7xl px-4 py-4 text-xs text-zinc-600 sm:px-8 dark:text-zinc-400">
-          Datos con corte a {nombreMes(MES_FIN)} · Facturas emitidas, montos en pesos colombianos
+          Datos con corte a <CorteDatos /> · Facturas emitidas, montos en pesos colombianos
           sin IVA (venta neta).
         </div>
       </footer>

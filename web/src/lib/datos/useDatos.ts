@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { urlArchivo } from "./config";
+import { urlArchivo, vieneDeApi } from "./config";
 import type { ArchivosDatos, NombreArchivo } from "./tipos";
 
 // Único lugar del tablero que hace fetch de datos. Cada archivo se pide una sola vez
@@ -29,8 +29,24 @@ function suscribir(oyente: () => void) {
   };
 }
 
+/** La API tarda unos 5–10 s en responder las ventas; pasado este tiempo se da por caída. */
+const TIEMPO_MAXIMO_MS = 30_000;
+
 async function pedir(archivo: NombreArchivo): Promise<unknown> {
-  const respuesta = await fetch(urlArchivo(archivo));
+  const desdeApi = vieneDeApi(archivo);
+  let respuesta: Response;
+  try {
+    respuesta = await fetch(urlArchivo(archivo), { signal: AbortSignal.timeout(TIEMPO_MAXIMO_MS) });
+  } catch (e) {
+    // fetch solo falla así cuando no hay respuesta: red caída, CORS o tiempo agotado.
+    const agotado = e instanceof DOMException && e.name === "TimeoutError";
+    const origen = desdeApi ? "la API" : "el servidor";
+    throw new Error(
+      agotado
+        ? `"${archivo}": ${origen} no respondió en ${TIEMPO_MAXIMO_MS / 1000} s.`
+        : `No se pudo conectar con ${origen} para cargar "${archivo}".`,
+    );
+  }
   if (!respuesta.ok) {
     throw new Error(`No se pudo cargar "${archivo}" (HTTP ${respuesta.status}).`);
   }
