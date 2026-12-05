@@ -35,6 +35,8 @@ for k in "${!A[@]}"; do ARGS+=("$k" "${A[$k]}"); done
 # Se pasan por nombre, así no quedan en la línea de comandos ni en el historial.
 eval "$(aws configure export-credentials --format env)"
 
+# El paquete comun/ está en la misma carpeta que los jobs, así que Python lo encuentra sin --py-files
+# (en AWS llega como comun.zip con --extra-py-files).
 docker run --rm --name "ceiba-glue-${JOB//_/-}" \
   -v "$PWD/etl/glue_jobs:/home/hadoop/workspace/jobs:ro" \
   -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \

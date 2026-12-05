@@ -17,6 +17,8 @@ Orquestación con Step Functions e infraestructura con Terraform.
 ```
 infra/            Terraform (módulos storage, security, catalog, etl, api, observability)
 etl/glue_jobs/    Jobs PySpark de Glue (job_extract_neon, job_to_bronze, job_to_silver, job_to_gold, job_gold_to_neon)
+etl/glue_jobs/comun/  Funciones compartidas por los jobs (limpieza, entidades de silver, modelo estrella, Neon...)
+etl/tests/        Pruebas con pytest de las funciones de comun/ que no necesitan Spark
 etl/sql/         Esquema de la estrella en Neon dw y rol de carga ceiba_cargador
 api/              Lambda de la API (GET /ventas/tienda-mes-canal) sobre Neon dw, ver api/README.md
 scripts/          Restore de Neon, conversión de catálogos .xlsx, carga full, datos de ejemplo del tablero
@@ -111,6 +113,10 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
   nada, con un mensaje claro. Para repetir una carga a propósito hay que borrar antes la partición en S3. El upsert
   (insertar o actualizar por llave) va en silver con Iceberg `MERGE INTO` y en Neon dw con `ON CONFLICT` (Avance 2).
 - **Logs:** los jobs y scripts de Python usan `logging` (nivel, hora y nombre del job en cada línea) en lugar de `print`.
+- **Jobs livianos:** cada job solo tiene su flujo (leer → transformar → escribir). Las funciones están en
+  `etl/glue_jobs/comun/`, separadas por tema, con nombres que dicen lo que hacen (`convertir_texto_a_fecha`,
+  `completar_codigo_dane_con_ceros`, `construir_dim_tienda`...). Terraform empaqueta esa carpeta en `comun.zip` y se
+  la pasa a cada job con `--extra-py-files`. Pruebas: `uv run --no-project --with pytest pytest etl/tests`.
 - **Silver:** tablas Iceberg (formato v2) tipadas y con nombres en snake_case. Factura, detalle y pagos van
   particionados por `anio` / `mes` de la fecha de la factura en hora de Colombia; el resto sin partición. Cada tabla
   guarda `_lote`, `_fecha_ingesta`, `_hash_registro`, `_prioridad` (orden de llegada del lote) y `_hash_contenido`
