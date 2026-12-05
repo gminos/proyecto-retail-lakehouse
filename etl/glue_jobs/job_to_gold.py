@@ -28,14 +28,25 @@ el resultado es el mismo si silver no cambió.
 Al final cuadra gold contra silver: la venta y el número de facturas emitidas deben coincidir;
 si no, el job falla.
 
-Parámetros:
+Parámetros (valores por defecto en Terraform):
   --bucket
+  --catalogo_iceberg  nombre del catálogo Iceberg en Spark (glue_catalog)
+  --base_silver       base de silver en el Glue Data Catalog (ceiba_silver)
+  --base_gold         base de gold en el Glue Data Catalog (ceiba_gold)
+  --zona_horaria      zona de las fechas y horas de gold (America/Bogota)
 """
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from comun.glue import configurar_logs_del_job, iniciar_job_glue, leer_parametros_del_job
-from comun.iceberg import crear_configuracion_spark_con_iceberg, reemplazar_tabla_iceberg
+from comun.glue import (
+    configurar_logs_del_job,
+    iniciar_job_glue,
+    leer_parametros_del_job,
+)
+from comun.iceberg import (
+    crear_configuracion_spark_con_iceberg,
+    reemplazar_tabla_iceberg,
+)
 from comun.modelo_estrella import (
     ESTADO_FACTURA_EMITIDA,
     construir_dim_canal,
@@ -52,14 +63,13 @@ from comun.modelo_estrella import (
 
 logger = configurar_logs_del_job("job_to_gold")
 
-parametros = leer_parametros_del_job(["bucket"])
-bucket = parametros["bucket"]
-
-CATALOGO = "glue_catalog"
-BASE_SILVER = "ceiba_silver"
-BASE_GOLD = "ceiba_gold"
-UBICACION_GOLD = f"s3://{bucket}/gold"
-ZONA_HORARIA = "America/Bogota"
+parametros = leer_parametros_del_job(["bucket", "catalogo_iceberg", "base_silver", "base_gold", "zona_horaria"])
+CATALOGO = parametros["catalogo_iceberg"]
+BASE_SILVER = parametros["base_silver"]
+BASE_GOLD = parametros["base_gold"]
+ZONA_HORARIA = parametros["zona_horaria"]
+UBICACION_GOLD = f"s3://{parametros['bucket']}/gold"
+# fecha_key es AAAAMMDD por definición del modelo (Neon dw y la API dependen de eso): no es configuración
 FORMATO_LLAVE_FECHA = "yyyyMMdd"  # patrón de Spark: 2026-07-14 -> 20260714
 
 spark_context, spark, job = iniciar_job_glue(

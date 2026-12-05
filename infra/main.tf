@@ -65,6 +65,9 @@ module "etl" {
   neon_dw_secret_name = module.security.neon_dw_secret_name
   entidades_neon      = var.entidades_neon
   entidades_catalogo  = var.entidades_catalogo
+  base_silver         = module.catalog.database_names["silver"]
+  base_gold           = module.catalog.database_names["gold"]
+  zona_horaria        = var.zona_horaria
 }
 
 module "api" {

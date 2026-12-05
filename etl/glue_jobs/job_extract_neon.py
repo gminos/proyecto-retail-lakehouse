@@ -9,8 +9,9 @@ Parámetros:
   --secret_name    secreto de Secrets Manager con la conexión en JSON
                    {"host", "port", "dbname", "username", "password", "sslmode"}
                    (rol de solo lectura ceiba_lector, ver scripts/configurar_lector_neon.sh)
+  --esquema_origen esquema de Neon con las tablas (retail)
   --entidades      tablas separadas por coma
-  --fecha_ingesta  YYYY-MM-DD o "auto" (= hoy en hora de Colombia)
+  --fecha_ingesta  AAAA-MM-DD, decidida por quien lanza la corrida (Step Functions o carga_full.sh)
 
 Landing solo agrega: cada ingesta queda en su propia partición fecha_ingesta= y nunca se
 sobrescribe una anterior. Si alguna de las tablas ya tiene esa partición, el job falla antes de
@@ -21,25 +22,27 @@ from comun.conexion_neon import (
     construir_url_jdbc_postgres,
     leer_conexion_neon_desde_secreto,
 )
-from comun.fechas import calcular_fecha_ingesta
-from comun.glue import configurar_logs_del_job, iniciar_job_glue, leer_parametros_del_job, separar_lista_por_comas
+from comun.glue import (
+    configurar_logs_del_job,
+    iniciar_job_glue,
+    leer_parametros_del_job,
+)
+from comun.parametros import separar_lista_por_comas, validar_fecha_ingesta
 from comun.s3 import ruta_s3_tiene_archivos
 
 logger = configurar_logs_del_job("job_extract_neon")
 
-# Formatos y zona horaria en variables, no sueltos donde se usan
-ZONA_HORARIA = "America/Bogota"
-FORMATO_FECHA_INGESTA = "%Y-%m-%d"  # Python (strftime): nombre de la partición fecha_ingesta=
-# Spark (CSV de landing): instantes con su offset explícito y fechas en ISO
+# Formato de los CSV que escribe este job en landing (contrato con job_to_bronze y silver):
+# instantes con su offset explícito y fechas en ISO (patrones de Spark)
 FORMATO_MARCA_TIEMPO = "yyyy-MM-dd HH:mm:ssXXX"
 FORMATO_FECHA = "yyyy-MM-dd"
 
-parametros = leer_parametros_del_job(["bucket", "secret_name", "entidades", "fecha_ingesta"])
+parametros = leer_parametros_del_job(["bucket", "secret_name", "esquema_origen", "entidades", "fecha_ingesta"])
 spark_context, spark, job = iniciar_job_glue(parametros)
 # Las fechas de Neon son TIMESTAMPTZ: se escriben en UTC con su offset explícito
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 
-fecha_ingesta = calcular_fecha_ingesta(parametros["fecha_ingesta"], ZONA_HORARIA, FORMATO_FECHA_INGESTA)
+fecha_ingesta = validar_fecha_ingesta(parametros["fecha_ingesta"])
 conexion = leer_conexion_neon_desde_secreto(parametros["secret_name"])
 url_jdbc = construir_url_jdbc_postgres(conexion)
 propiedades_jdbc = construir_propiedades_jdbc(conexion, fetchsize="10000")
@@ -65,7 +68,7 @@ if tablas_ya_cargadas:
 
 filas_por_tabla = {}
 for tabla, ruta_destino in rutas_destino.items():
-    datos_tabla = spark.read.jdbc(url_jdbc, f"retail.{tabla}", properties=propiedades_jdbc)
+    datos_tabla = spark.read.jdbc(url_jdbc, f"{parametros['esquema_origen']}.{tabla}", properties=propiedades_jdbc)
     (
         datos_tabla.write.mode("append")
         .option("header", True)

@@ -32,6 +32,12 @@ variable "api_limite_rafaga" {
   default     = 20
 }
 
+variable "zona_horaria" {
+  description = "Zona horaria del negocio: anio/mes de las ventas, fechas y horas de gold"
+  type        = string
+  default     = "America/Bogota"
+}
+
 variable "entidades_neon" {
   description = "Tablas del esquema retail que se extraen a landing"
   type        = list(string)

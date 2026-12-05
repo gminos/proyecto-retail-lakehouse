@@ -6,41 +6,96 @@ variable "neon_secret_name" { type = string }
 variable "neon_dw_secret_name" { type = string }
 variable "entidades_neon" { type = list(string) }
 variable "entidades_catalogo" { type = list(string) }
+variable "base_silver" { type = string }
+variable "base_gold" { type = string }
+variable "zona_horaria" { type = string }
+
+variable "catalogo_iceberg" {
+  description = "Nombre del catálogo Iceberg dentro de Spark (apunta al Glue Data Catalog)"
+  type        = string
+  default     = "glue_catalog"
+}
+
+variable "esquema_origen_neon" {
+  description = "Esquema del Neon OLTP con las tablas que se extraen"
+  type        = string
+  default     = "retail"
+}
+
+variable "esquema_estrella_neon_dw" {
+  description = "Esquema de Neon dw con la estrella (lo crea etl/sql/neon_dw_esquema.sql)"
+  type        = string
+  default     = "gold"
+}
+
+variable "esquema_paso_neon_dw" {
+  description = "Esquema de Neon dw con las tablas de paso de la carga"
+  type        = string
+  default     = "carga"
+}
+
+variable "formatos_silver" {
+  description = "Patrones de Spark con que silver lee las fechas de bronze"
+  type = object({
+    fecha         = string
+    hora          = string
+    marcas_tiempo = list(string)
+  })
+  default = {
+    fecha = "yyyy-MM-dd"
+    hora  = "HH:mm"
+    # neon 2025-06-08 21:36:53Z · lote_01 2026-07-12 17:04:06-05 · lote_02 2026-08-19T16:34:26Z
+    marcas_tiempo = [
+      "yyyy-MM-dd HH:mm:ssX",
+      "yyyy-MM-dd'T'HH:mm:ssX",
+      "yyyy-MM-dd HH:mm:ss.SSSX",
+      "yyyy-MM-dd'T'HH:mm:ss.SSSX",
+    ]
+  }
+}
 
 locals {
   # Las llaves son los nombres de los archivos .py y también el nombre del job en AWS, sin cambios:
   # etl/glue_jobs/job_extract_neon.py -> job de Glue job_extract_neon (corrección del docente).
+  #
+  # Aquí solo van valores por defecto que no cambian entre corridas. Lo que es propio de cada corrida
+  # (--fecha_ingesta, --lote, --lotes, --fuente) no tiene valor por defecto: lo envía Step Functions
+  # o el script que lanza el job, y si falta el job falla al inicio.
   scripts_dir = "${path.root}/../etl/glue_jobs"
   jobs = {
     job_extract_neon = {
       descripcion = "Extrae las tablas del Neon OLTP a landing (CSV, carga full)"
       args = {
-        "--secret_name"   = var.neon_secret_name
-        "--entidades"     = join(",", var.entidades_neon)
-        "--fecha_ingesta" = "auto"
+        "--secret_name"    = var.neon_secret_name
+        "--esquema_origen" = var.esquema_origen_neon
+        "--entidades"      = join(",", var.entidades_neon)
       }
     }
     job_to_bronze = {
       descripcion = "landing -> bronze: Parquet + columnas de control"
-      args = {
-        "--fuente"        = "neon"
-        "--entidades"     = join(",", var.entidades_neon)
-        "--fecha_ingesta" = "auto"
-        "--lote"          = "full_inicial"
-      }
+      args        = {}
     }
     job_to_silver = {
       descripcion = "bronze -> silver: tablas Iceberg tipadas, deduplicadas y con upsert (MERGE INTO)"
       args = {
-        "--datalake-formats" = "iceberg"
-        "--lotes"            = "full_inicial,catalogos_inicial,lote_01,lote_02"
-        "--entidades"        = "todas"
+        "--datalake-formats"      = "iceberg"
+        "--entidades"             = "todas"
+        "--catalogo_iceberg"      = var.catalogo_iceberg
+        "--base_silver"           = var.base_silver
+        "--zona_horaria"          = var.zona_horaria
+        "--formato_fecha"         = var.formatos_silver.fecha
+        "--formato_hora"          = var.formatos_silver.hora
+        "--formatos_marca_tiempo" = join("|", var.formatos_silver.marcas_tiempo)
       }
     }
     job_to_gold = {
       descripcion = "silver -> gold: modelo estrella en Iceberg (hechos por anio/mes, dimensiones con llaves hash)"
       args = {
         "--datalake-formats" = "iceberg"
+        "--catalogo_iceberg" = var.catalogo_iceberg
+        "--base_silver"      = var.base_silver
+        "--base_gold"        = var.base_gold
+        "--zona_horaria"     = var.zona_horaria
       }
     }
     job_gold_to_neon = {
@@ -48,6 +103,10 @@ locals {
       args = {
         "--datalake-formats" = "iceberg"
         "--secret_name"      = var.neon_dw_secret_name
+        "--catalogo_iceberg" = var.catalogo_iceberg
+        "--base_gold"        = var.base_gold
+        "--esquema_destino"  = var.esquema_estrella_neon_dw
+        "--esquema_paso"     = var.esquema_paso_neon_dw
       }
     }
   }

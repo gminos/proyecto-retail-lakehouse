@@ -12,7 +12,10 @@ from pyspark.sql import functions as F
 
 from comun.entidades_silver import LLAVE_FACTURA
 from comun.fechas import calcular_llave_de_fecha_aaaammdd, convertir_utc_a_hora_local
-from comun.llaves_sustitutas import calcular_llave_sustituta_de_columnas, calcular_llave_sustituta_de_texto
+from comun.llaves_sustitutas import (
+    calcular_llave_sustituta_de_columnas,
+    calcular_llave_sustituta_de_texto,
+)
 
 NOMBRES_DIA = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 NOMBRES_MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",

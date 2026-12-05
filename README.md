@@ -59,9 +59,9 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
    partición ya existe, el script falla sin subir nada. Con `--lotes lote_01` se sube un solo lote; `FECHA_INGESTA`
    cambia la fecha de la partición. Los lotes no se versionan en Git.
 7. Silver (job `job_to_silver`): tipa, estandariza, deduplica y hace upsert con Iceberg `MERGE INTO`.
-   Por defecto procesa `full_inicial,catalogos_inicial,lote_01,lote_02`; para un lote nuevo basta con pasarlo solo:
+   `--lotes` no tiene valor por defecto: se dice siempre qué lotes procesar (para un lote nuevo basta con pasarlo solo):
    ```bash
-   aws glue start-job-run --job-name job_to_silver                                       # todo
+   aws glue start-job-run --job-name job_to_silver --arguments '{"--lotes":"full_inicial,catalogos_inicial,lote_01,lote_02"}'
    aws glue start-job-run --job-name job_to_silver --arguments '{"--lotes":"lote_03"}'   # solo un lote nuevo
    ```
    Volver a correrlo con los mismos lotes no cambia nada. Las tablas Iceberg se registran solas en `ceiba_silver`
@@ -117,6 +117,10 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
   `etl/glue_jobs/comun/`, separadas por tema, con nombres que dicen lo que hacen (`convertir_texto_a_fecha`,
   `completar_codigo_dane_con_ceros`, `construir_dim_tienda`...). Terraform empaqueta esa carpeta en `comun.zip` y se
   la pasa a cada job con `--extra-py-files`. Pruebas: `uv run --no-project --with pytest pytest etl/tests`.
+- **Nada quemado en los jobs:** bucket, bases del catálogo, esquemas de Neon, zona horaria y formatos de fecha
+  llegan como parámetros (`default_arguments` de Terraform). Lo que es propio de cada corrida (`--fecha_ingesta`,
+  `--lote`, `--lotes`, `--fuente`) no tiene valor por defecto: lo envía Step Functions o `carga_full.sh`, y un job
+  lanzado sin esos parámetros falla al inicio. Ningún job calcula "hoy" por su cuenta.
 - **Silver:** tablas Iceberg (formato v2) tipadas y con nombres en snake_case. Factura, detalle y pagos van
   particionados por `anio` / `mes` de la fecha de la factura en hora de Colombia; el resto sin partición. Cada tabla
   guarda `_lote`, `_fecha_ingesta`, `_hash_registro`, `_prioridad` (orden de llegada del lote) y `_hash_contenido`

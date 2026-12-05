@@ -31,10 +31,16 @@ Cada corrida deja en ceiba_silver.control_calidad cuántas filas quitó o cambi�
 Las columnas de cada entidad están en comun/entidades_silver.py y las funciones de limpieza en
 comun/limpieza.py; este archivo solo tiene el flujo.
 
-Parámetros:
+Parámetros (Terraform deja los valores por defecto; Step Functions envía --lotes en cada corrida):
   --bucket
-  --lotes      lotes de bronze a procesar, en orden de llegada (full_inicial,catalogos_inicial,lote_01,...)
-  --entidades  entidades a procesar o "todas"
+  --lotes                  lotes de bronze a procesar, en orden de llegada (full_inicial,catalogos_inicial,lote_01,...)
+  --entidades              entidades a procesar o "todas"
+  --catalogo_iceberg       nombre del catálogo Iceberg en Spark (glue_catalog)
+  --base_silver            base del Glue Data Catalog de silver (ceiba_silver)
+  --zona_horaria           zona de las particiones anio/mes (America/Bogota)
+  --formato_fecha          patrón de Spark de las fechas sin hora (yyyy-MM-dd)
+  --formato_hora           patrón de Spark de la hora del horario de tiendas (HH:mm)
+  --formatos_marca_tiempo  patrones de Spark de las fechas con hora, separados por "|"; se prueban en orden
 """
 from datetime import UTC, datetime
 
@@ -44,10 +50,21 @@ from pyspark.sql.utils import AnalysisException
 
 from comun.calidad import ControlCalidad
 from comun.entidades_silver import CAMPOS_ANIDADOS_EN_FACTURA, definir_entidades_silver
-from comun.glue import configurar_logs_del_job, iniciar_job_glue, leer_parametros_del_job, separar_lista_por_comas
+from comun.glue import (
+    configurar_logs_del_job,
+    iniciar_job_glue,
+    leer_parametros_del_job,
+)
 from comun.hash_registro import calcular_hash_sha256_de_columnas
-from comun.iceberg import crear_configuracion_spark_con_iceberg, crear_tabla_iceberg_si_no_existe
-from comun.nombres_columnas import calcular_prioridad_del_lote, pasar_nombre_a_snake_case
+from comun.iceberg import (
+    crear_configuracion_spark_con_iceberg,
+    crear_tabla_iceberg_si_no_existe,
+)
+from comun.nombres_columnas import (
+    calcular_prioridad_del_lote,
+    pasar_nombre_a_snake_case,
+)
+from comun.parametros import separar_lista_por_comas, separar_lista_por_separador
 from comun.transformaciones_silver import (
     agregar_anio_mes_y_marcas_de_factura,
     completar_tienda_con_datos_del_municipio,
@@ -61,26 +78,19 @@ from comun.transformaciones_silver import (
 
 logger = configurar_logs_del_job("job_to_silver")
 
-parametros = leer_parametros_del_job(["bucket", "lotes", "entidades"])
+parametros = leer_parametros_del_job([
+    "bucket", "lotes", "entidades", "catalogo_iceberg", "base_silver",
+    "zona_horaria", "formato_fecha", "formato_hora", "formatos_marca_tiempo",
+])
 bucket = parametros["bucket"]
 lotes = separar_lista_por_comas(parametros["lotes"])
-
-CATALOGO = "glue_catalog"
-BASE_SILVER = "ceiba_silver"
+CATALOGO = parametros["catalogo_iceberg"]
+BASE_SILVER = parametros["base_silver"]
+ZONA_HORARIA = parametros["zona_horaria"]
+FORMATO_FECHA = parametros["formato_fecha"]
+FORMATO_HORA = parametros["formato_hora"]
+FORMATOS_MARCA_TIEMPO = separar_lista_por_separador(parametros["formatos_marca_tiempo"], "|")
 UBICACION_SILVER = f"s3://{bucket}/silver"
-
-# Formatos de fecha y zona horaria en variables, no sueltos donde se usan (patrones de Spark)
-ZONA_HORARIA = "America/Bogota"
-FORMATO_FECHA = "yyyy-MM-dd"
-FORMATO_HORA = "HH:mm"
-# Cada fuente trae las marcas de tiempo distinto:
-#   neon 2025-06-08 21:36:53Z · lote_01 2026-07-12 17:04:06-05 · lote_02 2026-08-19T16:34:26Z
-FORMATOS_MARCA_TIEMPO = [
-    "yyyy-MM-dd HH:mm:ssX",
-    "yyyy-MM-dd'T'HH:mm:ssX",
-    "yyyy-MM-dd HH:mm:ss.SSSX",
-    "yyyy-MM-dd'T'HH:mm:ss.SSSX",
-]
 
 spark_context, spark, job = iniciar_job_glue(
     parametros, crear_configuracion_spark_con_iceberg(CATALOGO, UBICACION_SILVER)

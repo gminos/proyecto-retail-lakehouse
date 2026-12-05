@@ -34,8 +34,3 @@ def iniciar_job_glue(
     job = Job(glue_context)
     job.init(parametros["JOB_NAME"], parametros)
     return spark_context, glue_context.spark_session, job
-
-
-def separar_lista_por_comas(valor: str) -> list[str]:
-    """'a, b,,c' -> ['a', 'b', 'c']: listas que llegan como un solo parámetro de texto."""
-    return [elemento.strip() for elemento in valor.split(",") if elemento.strip()]
