@@ -121,9 +121,12 @@ Entrada de la ejecución (la arma el script; la fecha de ingesta se decide una s
   "fecha_ingesta": "2026-12-09",
   "full": false,
   "cargas_bronze": [{"fuente": "lote_03", "lote": "lote_03", "entidades": "factura,cliente"}],
-  "lotes_silver": "lote_03"
+  "lotes_silver": "catalogos_inicial,lote_03"
 }
 ```
+Silver procesa cada lote junto con `catalogos_inicial` (unos 2 minutos más): las metas se vuelven a revisar contra
+las tiendas, y una tienda nueva del lote recupera las metas que antes se descartaron. lote_03 abre BOG025, que tiene
+meta de $38.600.000 para septiembre de 2026; hasta ahora estaba en la cuarentena como `meta_de_tienda_inexistente`.
 
 ## Decisiones
 - **Región `us-east-2`:** la cuenta AWS (plan gratuito con "Projects") solo permite crear recursos en esa región.

@@ -9,6 +9,10 @@
 # La fecha de ingesta se decide una sola vez aquí (hoy en Colombia, o FECHA_INGESTA) y viaja en la
 # entrada de la ejecución a todos los jobs. Si el lote ya está en etl_control como EXITOSO, la
 # ejecución termina sin hacer nada.
+#
+# Silver procesa cada lote junto con catalogos_inicial: así las metas se vuelven a revisar contra las
+# tiendas, y una tienda nueva del lote (BOG025 en lote_03) recupera las metas que antes se descartaron
+# como meta_de_tienda_inexistente. Lo demás del catálogo queda igual (ya_estaba_en_silver_sin_cambios).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # DRIVE_DIR dada al llamar el script gana sobre la del .env (por ejemplo, un lote en otra carpeta)
@@ -57,7 +61,7 @@ else
   ENTRADA=$(jq -n --arg lote "$LOTE" --arg fecha "$FECHA" --arg entidades "$ENTIDADES" '{
     lote: $lote, fecha_ingesta: $fecha, full: false,
     cargas_bronze: [{fuente: $lote, lote: $lote, entidades: $entidades}],
-    lotes_silver: $lote
+    lotes_silver: ("catalogos_inicial," + $lote)
   }')
 fi
 
