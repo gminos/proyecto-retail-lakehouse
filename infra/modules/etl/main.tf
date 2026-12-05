@@ -53,6 +53,28 @@ locals {
   }
 }
 
+# Paquete comun/ con las funciones compartidas por los jobs. Las rutas dentro del zip empiezan por
+# comun/ para que los jobs hagan "from comun.limpieza import ...". Glue lo recibe con --extra-py-files.
+data "archive_file" "comun" {
+  type        = "zip"
+  output_path = "${path.root}/build/comun.zip"
+
+  dynamic "source" {
+    for_each = fileset("${local.scripts_dir}/comun", "*.py")
+    content {
+      content  = file("${local.scripts_dir}/comun/${source.value}")
+      filename = "comun/${source.value}"
+    }
+  }
+}
+
+resource "aws_s3_object" "comun" {
+  bucket      = var.scripts_bucket
+  key         = "glue-scripts/comun.zip"
+  source      = data.archive_file.comun.output_path
+  source_hash = data.archive_file.comun.output_md5
+}
+
 resource "aws_s3_object" "script" {
   for_each    = local.jobs
   bucket      = var.scripts_bucket
@@ -84,6 +106,7 @@ resource "aws_glue_job" "this" {
 
   default_arguments = merge({
     "--job-language"                     = "python"
+    "--extra-py-files"                   = "s3://${var.scripts_bucket}/${aws_s3_object.comun.key}"
     "--bucket"                           = var.lakehouse_bucket
     "--TempDir"                          = "s3://${var.scripts_bucket}/glue-temp/"
     "--enable-continuous-cloudwatch-log" = "true"
