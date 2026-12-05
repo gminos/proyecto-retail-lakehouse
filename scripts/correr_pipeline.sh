@@ -11,7 +11,10 @@
 # ejecución termina sin hacer nada.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# DRIVE_DIR dada al llamar el script gana sobre la del .env (por ejemplo, un lote en otra carpeta)
+DRIVE_DIR_DADA=${DRIVE_DIR:-}
 set -a; source .env; set +a
+if [[ -n $DRIVE_DIR_DADA ]]; then export DRIVE_DIR=$DRIVE_DIR_DADA; fi
 
 TF="terraform -chdir=infra"
 BUCKET=$($TF output -raw lakehouse_bucket)
