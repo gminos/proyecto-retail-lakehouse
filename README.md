@@ -104,7 +104,7 @@ CatalogarLanding (crawler, espera 30 s hasta READY)
 
 - Cada job de Glue corre con `.sync`: Step Functions espera a que termine.
 - Cada tarea se reintenta 2 veces (30 s y 60 s). Si sigue fallando, `RegistrarFalla` guarda en `ceiba_etl_control`
-  el paso que falló y el error, y la ejecución termina en `Fail`.
+  el paso que falló (`paso_fallido`) y el error (`detalle_error`), y la ejecución termina en `Fail`.
 - El rol de Step Functions solo puede correr esos 5 jobs, los 2 crawlers y leer y escribir esa tabla.
 
 Correrlo:

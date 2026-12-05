@@ -22,7 +22,7 @@ CATALOGOS="divipola_geografia,festivos_colombia,metas_venta"
 
 LOTE=${1:?"uso: $0 lote_xx [--sin-subir] | --full"}
 SUBIR=true
-[[ ${2:-} == --sin-subir ]] && SUBIR=false
+if [[ ${2:-} == --sin-subir ]]; then SUBIR=false; fi
 
 if [[ $LOTE == --full ]]; then
   if $SUBIR; then
@@ -46,7 +46,9 @@ else
   fi
   # Entidades que el lote trae: las carpetas landing/<entidad>/fuente=<lote>/fecha_ingesta=<fecha>/
   ENTIDADES=$(aws s3 ls "s3://$BUCKET/landing/" | awk '{print $2}' | tr -d / | while read -r entidad; do
-    aws s3 ls "s3://$BUCKET/landing/$entidad/fuente=$LOTE/fecha_ingesta=$FECHA/" >/dev/null 2>&1 && echo "$entidad"
+    if aws s3 ls "s3://$BUCKET/landing/$entidad/fuente=$LOTE/fecha_ingesta=$FECHA/" >/dev/null 2>&1; then
+      echo "$entidad"
+    fi
   done | paste -sd,)
   [[ -n $ENTIDADES ]] || { echo "No hay nada de $LOTE en landing con fecha_ingesta=$FECHA" >&2; exit 1; }
   ENTRADA=$(jq -n --arg lote "$LOTE" --arg fecha "$FECHA" --arg entidades "$ENTIDADES" '{
@@ -65,7 +67,7 @@ echo "   $EJECUCION"
 while :; do
   ESTADO=$(aws stepfunctions describe-execution --execution-arn "$EJECUCION" --query status --output text)
   [[ $ESTADO != RUNNING ]] && break
-  PASO=$(aws stepfunctions get-execution-history --execution-arn "$EJECUCION" --reverse-order --max-items 20 \
+  PASO=$(aws stepfunctions get-execution-history --execution-arn "$EJECUCION" --reverse-order --max-results 20 \
     --query 'events[?stateEnteredEventDetails]|[0].stateEnteredEventDetails.name' --output text)
   echo "   $(date +%T) en $PASO"
   sleep 60

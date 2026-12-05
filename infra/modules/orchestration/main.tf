@@ -181,14 +181,14 @@ locals {
         Next       = "Exito"
       }
       Exito = { Type = "Succeed" }
-      # Falla: se guarda el paso y el error en etl_control y la ejecución termina en Fail
+      # Falla: se guarda el paso y el error en etl_control (detalle_error: "error" es palabra reservada de DynamoDB) y la ejecución termina en Fail
       RegistrarFalla = {
         Type     = "Task"
         Resource = "arn:aws:states:::dynamodb:updateItem"
         Parameters = {
           TableName        = aws_dynamodb_table.control.name
           Key              = { lote = { "S.$" = "$.lote" } }
-          UpdateExpression = "SET estado = :estado, paso_fallido = :paso, error = :error, fin = :fin"
+          UpdateExpression = "SET estado = :estado, paso_fallido = :paso, detalle_error = :error, fin = :fin"
           ExpressionAttributeValues = {
             ":estado" = { S = "FALLIDO" }
             ":paso"   = { "S.$" = "$.paso_fallido" }
@@ -199,7 +199,7 @@ locals {
         ResultPath = null
         Next       = "PipelineFallido"
       }
-      PipelineFallido = { Type = "Fail", Error = "PipelineFallido", Cause = "Ver paso_fallido y error en etl_control" }
+      PipelineFallido = { Type = "Fail", Error = "PipelineFallido", Cause = "Ver paso_fallido y detalle_error en etl_control" }
       }, {
       for paso in keys(local.capturar_falla) : "Falla${paso}" => {
         Type       = "Pass"
