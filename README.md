@@ -88,6 +88,43 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
    ventas cargadas, así que los lotes nuevos aparecen solos.
 12. Al sustentar: `terraform -chdir=infra destroy`
 
+## Orquestación con Step Functions
+`pipeline_retail` lleva un lote de landing hasta Neon dw, a demanda (no por eventos). Lo crea el módulo de Terraform
+`orchestration`, junto con la tabla de control `ceiba_etl_control` (DynamoDB, una fila por lote).
+
+```
+LeerControl ─ ¿ya EXITOSO? ─ sí → termina sin hacer nada
+     │ no
+RegistrarInicio (EN_PROCESO) → ¿full? ─ sí → ExtraerNeon
+     │ no                                     │
+CatalogarLanding (crawler, espera 30 s hasta READY)
+→ ToBronze (un job por carga, de a 2) → CatalogarBronze → ToSilver → ToGold → LoadServing (Neon dw)
+→ Registrar (EXITOSO)
+```
+
+- Cada job de Glue corre con `.sync`: Step Functions espera a que termine.
+- Cada tarea se reintenta 2 veces (30 s y 60 s). Si sigue fallando, `RegistrarFalla` guarda en `ceiba_etl_control`
+  el paso que falló y el error, y la ejecución termina en `Fail`.
+- El rol de Step Functions solo puede correr esos 5 jobs, los 2 crawlers y leer y escribir esa tabla.
+
+Correrlo:
+```bash
+scripts/correr_pipeline.sh lote_03               # sube el lote a landing y lo procesa
+scripts/correr_pipeline.sh lote_03 --sin-subir   # ya está en landing (con FECHA_INGESTA de esa subida)
+scripts/correr_pipeline.sh --full                # carga inicial: catálogos + Neon
+```
+
+Entrada de la ejecución (la arma el script; la fecha de ingesta se decide una sola vez y viaja a todos los jobs):
+```json
+{
+  "lote": "lote_03",
+  "fecha_ingesta": "2026-12-09",
+  "full": false,
+  "cargas_bronze": [{"fuente": "lote_03", "lote": "lote_03", "entidades": "factura,cliente"}],
+  "lotes_silver": "lote_03"
+}
+```
+
 ## Decisiones
 - **Región `us-east-2`:** la cuenta AWS (plan gratuito con "Projects") solo permite crear recursos en esa región.
   Neon está en us-east-1 y se accede por TLS (`sslmode=require`).

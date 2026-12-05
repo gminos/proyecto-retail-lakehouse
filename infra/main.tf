@@ -79,6 +79,13 @@ module "api" {
   paquete_lambda                 = "${path.root}/build/api_lambda.zip"
 }
 
+module "orchestration" {
+  source        = "./modules/orchestration"
+  project       = var.project
+  job_names     = module.etl.job_names
+  crawler_names = module.catalog.crawler_names
+}
+
 module "observability" {
   source      = "./modules/observability"
   project     = var.project
