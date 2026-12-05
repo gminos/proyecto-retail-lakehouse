@@ -2,7 +2,16 @@
 
 uv run --no-project --with pytest pytest etl/tests
 """
-from comun.nombres_columnas import calcular_prioridad_del_lote, pasar_nombre_a_camel_case, pasar_nombre_a_snake_case
+from comun.nombres_columnas import (
+    calcular_prioridad_del_lote,
+    pasar_nombre_a_camel_case,
+    pasar_nombre_a_snake_case,
+)
+from comun.parametros import (
+    separar_lista_por_comas,
+    separar_lista_por_separador,
+    validar_fecha_ingesta,
+)
 from comun.sql_neon import (
     construir_filtro_de_un_mes_por_llave_de_fecha,
     construir_sql_borrar_filas_que_ya_no_estan,
@@ -57,3 +66,19 @@ def test_borrado_de_meses_que_ya_no_estan():
     )
     # Sin meses en gold se borra todo (ningún AAAAMM es 0)
     assert construir_sql_borrar_meses_que_ya_no_estan("gold", "fact_pago", []).endswith("not in (0)")
+
+
+def test_separar_listas_de_parametros():
+    assert separar_lista_por_comas("lote_01, lote_02,,") == ["lote_01", "lote_02"]
+    assert separar_lista_por_separador("yyyy-MM-dd HH:mm:ssX|yyyy-MM-dd'T'HH:mm:ssX", "|") == [
+        "yyyy-MM-dd HH:mm:ssX", "yyyy-MM-dd'T'HH:mm:ssX"
+    ]
+
+
+def test_fecha_ingesta_obligatoria_y_valida():
+    import pytest
+
+    assert validar_fecha_ingesta("2026-12-09") == "2026-12-09"
+    for valor in ["auto", "", "09/12/2026", "2026-13-01"]:
+        with pytest.raises(ValueError):
+            validar_fecha_ingesta(valor)

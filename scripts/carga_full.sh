@@ -13,6 +13,7 @@ JOB_BRONZE=$(jq -r .job_to_bronze <<<"$P")
 CRAWLERS=$($TF output -json crawlers)
 FECHA=${FECHA_INGESTA:-$(TZ=America/Bogota date +%F)}
 CATALOGOS="divipola_geografia,festivos_colombia,metas_venta"
+NEON="factura,detalle_factura,pago_factura,cliente,tienda,horario_tienda,caja,producto,precio_producto,zona_comercial,categoria,marca,canal_venta,medio_pago"
 
 esperar_job () { # $1 job  $2 run_id
   while :; do
@@ -47,7 +48,7 @@ echo ">> 2. Neon -> landing ($JOB_EXTRACT)"
 correr_job "$JOB_EXTRACT" "{\"--fecha_ingesta\":\"$FECHA\"}"
 
 echo ">> 3. landing -> bronze ($JOB_BRONZE)"
-correr_job "$JOB_BRONZE" "{\"--fecha_ingesta\":\"$FECHA\"}" &
+correr_job "$JOB_BRONZE" "{\"--fecha_ingesta\":\"$FECHA\",\"--fuente\":\"neon\",\"--entidades\":\"$NEON\",\"--lote\":\"full_inicial\"}" &
 correr_job "$JOB_BRONZE" "{\"--fecha_ingesta\":\"$FECHA\",\"--fuente\":\"drive\",\"--entidades\":\"$CATALOGOS\",\"--lote\":\"catalogos_inicial\"}" &
 wait
 

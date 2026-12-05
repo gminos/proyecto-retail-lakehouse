@@ -42,3 +42,12 @@ output "api_lambda_name" {
 output "neon_dw_api_secret_name" {
   value = module.api.neon_dw_api_secret_name
 }
+
+output "pipeline_state_machine_arn" {
+  description = "Step Functions pipeline_retail (scripts/correr_pipeline.sh)"
+  value       = module.orchestration.state_machine_arn
+}
+
+output "etl_control_table" {
+  value = module.orchestration.control_table_name
+}

@@ -1,16 +1,6 @@
-"""Fechas: fecha de ingesta, paso de UTC a hora local y llave de fecha AAAAMMDD."""
-from datetime import datetime
-from zoneinfo import ZoneInfo
-
+"""Fechas en Spark: paso de UTC a hora local y llave de fecha AAAAMMDD."""
 from pyspark.sql import Column
 from pyspark.sql import functions as F
-
-
-def calcular_fecha_ingesta(fecha_ingesta: str, zona_horaria: str, formato_fecha_ingesta: str) -> str:
-    """Devuelve la fecha recibida o, si es "auto", la fecha de hoy en la zona horaria dada."""
-    if fecha_ingesta == "auto":
-        return datetime.now(ZoneInfo(zona_horaria)).strftime(formato_fecha_ingesta)
-    return fecha_ingesta
 
 
 def convertir_utc_a_hora_local(columna: str, zona_horaria: str) -> Column:

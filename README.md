@@ -59,9 +59,9 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
    partición ya existe, el script falla sin subir nada. Con `--lotes lote_01` se sube un solo lote; `FECHA_INGESTA`
    cambia la fecha de la partición. Los lotes no se versionan en Git.
 7. Silver (job `job_to_silver`): tipa, estandariza, deduplica y hace upsert con Iceberg `MERGE INTO`.
-   Por defecto procesa `full_inicial,catalogos_inicial,lote_01,lote_02`; para un lote nuevo basta con pasarlo solo:
+   `--lotes` no tiene valor por defecto: se dice siempre qué lotes procesar (para un lote nuevo basta con pasarlo solo):
    ```bash
-   aws glue start-job-run --job-name job_to_silver                                       # todo
+   aws glue start-job-run --job-name job_to_silver --arguments '{"--lotes":"full_inicial,catalogos_inicial,lote_01,lote_02"}'
    aws glue start-job-run --job-name job_to_silver --arguments '{"--lotes":"lote_03"}'   # solo un lote nuevo
    ```
    Volver a correrlo con los mismos lotes no cambia nada. Las tablas Iceberg se registran solas en `ceiba_silver`
@@ -87,6 +87,43 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
    en las vistas previas se deja sin definir y el tablero usa el mock. El último mes del filtro de periodo sale de las
    ventas cargadas, así que los lotes nuevos aparecen solos.
 12. Al sustentar: `terraform -chdir=infra destroy`
+
+## Orquestación con Step Functions
+`pipeline_retail` lleva un lote de landing hasta Neon dw, a demanda (no por eventos). Lo crea el módulo de Terraform
+`orchestration`, junto con la tabla de control `ceiba_etl_control` (DynamoDB, una fila por lote).
+
+```
+LeerControl ─ ¿ya EXITOSO? ─ sí → termina sin hacer nada
+     │ no
+RegistrarInicio (EN_PROCESO) → ¿full? ─ sí → ExtraerNeon
+     │ no                                     │
+CatalogarLanding (crawler, espera 30 s hasta READY)
+→ ToBronze (un job por carga, de a 2) → CatalogarBronze → ToSilver → ToGold → LoadServing (Neon dw)
+→ Registrar (EXITOSO)
+```
+
+- Cada job de Glue corre con `.sync`: Step Functions espera a que termine.
+- Cada tarea se reintenta 2 veces (30 s y 60 s). Si sigue fallando, `RegistrarFalla` guarda en `ceiba_etl_control`
+  el paso que falló (`paso_fallido`) y el error (`detalle_error`), y la ejecución termina en `Fail`.
+- El rol de Step Functions solo puede correr esos 5 jobs, los 2 crawlers y leer y escribir esa tabla.
+
+Correrlo:
+```bash
+scripts/correr_pipeline.sh lote_03               # sube el lote a landing y lo procesa
+scripts/correr_pipeline.sh lote_03 --sin-subir   # ya está en landing (con FECHA_INGESTA de esa subida)
+scripts/correr_pipeline.sh --full                # carga inicial: catálogos + Neon
+```
+
+Entrada de la ejecución (la arma el script; la fecha de ingesta se decide una sola vez y viaja a todos los jobs):
+```json
+{
+  "lote": "lote_03",
+  "fecha_ingesta": "2026-12-09",
+  "full": false,
+  "cargas_bronze": [{"fuente": "lote_03", "lote": "lote_03", "entidades": "factura,cliente"}],
+  "lotes_silver": "lote_03"
+}
+```
 
 ## Decisiones
 - **Región `us-east-2`:** la cuenta AWS (plan gratuito con "Projects") solo permite crear recursos en esa región.
@@ -117,6 +154,10 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
   `etl/glue_jobs/comun/`, separadas por tema, con nombres que dicen lo que hacen (`convertir_texto_a_fecha`,
   `completar_codigo_dane_con_ceros`, `construir_dim_tienda`...). Terraform empaqueta esa carpeta en `comun.zip` y se
   la pasa a cada job con `--extra-py-files`. Pruebas: `uv run --no-project --with pytest pytest etl/tests`.
+- **Nada quemado en los jobs:** bucket, bases del catálogo, esquemas de Neon, zona horaria y formatos de fecha
+  llegan como parámetros (`default_arguments` de Terraform). Lo que es propio de cada corrida (`--fecha_ingesta`,
+  `--lote`, `--lotes`, `--fuente`) no tiene valor por defecto: lo envía Step Functions o `carga_full.sh`, y un job
+  lanzado sin esos parámetros falla al inicio. Ningún job calcula "hoy" por su cuenta.
 - **Silver:** tablas Iceberg (formato v2) tipadas y con nombres en snake_case. Factura, detalle y pagos van
   particionados por `anio` / `mes` de la fecha de la factura en hora de Colombia; el resto sin partición. Cada tabla
   guarda `_lote`, `_fecha_ingesta`, `_hash_registro`, `_prioridad` (orden de llegada del lote) y `_hash_contenido`
@@ -142,20 +183,55 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
   Roles en Neon dw: el dueño crea el esquema (`etl/sql/neon_dw_esquema.sql`), `ceiba_cargador` solo lee y escribe
   filas de gold, y `ceiba_api` solo lee gold. Cada uno tiene su secreto (`ceiba/neon-dw`, `ceiba/neon-dw-api`).
 
-### Reglas de calidad de silver
+### Duplicidad en silver: llave, criterio y cuarentena
+Silver no borra duplicados "a ojo": cada entidad declara con qué **llave de negocio** se valida la duplicidad
+(`llave_duplicidad` en `etl/glue_jobs/comun/entidades_silver.py`). Dos filas con la misma llave son duplicadas y
+solo una queda en silver.
+
+| Entidad | Llave de duplicidad | Versión que gana |
+|---|---|---|
+| factura | `cod_tienda, prefijo, numero` | `updated_at` más reciente. Así una factura anulada después (`E` → `A`) reemplaza a la emitida |
+| detalle_factura | `cod_tienda, prefijo, numero, linea` | la línea del lote de la versión ganadora de su factura |
+| pago_factura | `cod_tienda, prefijo, numero, secuencia` | igual que el detalle |
+| cliente | `tipo_documento, numero_documento` | `updated_at` más reciente |
+| tienda | `cod_tienda` | `updated_at` más reciente |
+| metas_venta | `cod_tienda, anio, mes` | el lote más nuevo |
+| festivos_colombia | `fecha, nombre` (el 30-jun-2025 caen dos festivos) | el lote más nuevo |
+| divipola_geografia | `cod_municipio_dane` | el lote más nuevo |
+| producto, marca, categoría, canal, medio de pago, zona | su código (`sku`, `cod_marca`...) | el lote más nuevo |
+| precio_producto | `sku, cod_zona, vigente_desde` | el lote más nuevo |
+| horario_tienda | `cod_tienda, dia_semana, vigente_desde` | el lote más nuevo |
+| caja | `cod_tienda, num_caja` | el lote más nuevo |
+
+Criterio cuando hay varias filas con la misma llave (`etl/glue_jobs/comun/deduplicacion.py`): gana la versión más
+nueva; si empatan, la que llegó primero (es un duplicado, no un cambio); si siguen empatadas, la de menor
+`_hash_registro`, para que el resultado no dependa del orden de lectura.
+
+**Ninguna fila se pierde:** la que no entra a silver queda en la cuarentena `ceiba_silver.registros_descartados`
+con la entidad, el motivo, la llave y el registro (ya tipado) en JSON, el lote y la fecha de ingesta:
+
+| Motivo | Cuándo |
+|---|---|
+| `llave_nula` | le falta una columna de la llave: no se puede validar su duplicidad |
+| `duplicado_exacto` | misma llave e idéntica a la ganadora en bronze (mismo `_hash_registro`) |
+| `duplicado_mismo_contenido` | misma llave y mismo contenido ya tipado, escrito distinto (`122920.0` vs `122920.00`, `-05` vs UTC) |
+| `version_anterior_misma_llave` | misma llave con otros datos y una versión más vieja |
+| `no_es_mas_nueva_que_silver` | silver ya tiene esa llave con una versión igual o más nueva |
+| `linea_sin_factura` | detalle o pago cuya factura no está en silver |
+| `linea_de_otra_version_de_la_factura` | detalle o pago de otro lote que el de la versión ganadora (lote_01 manda algunas anulaciones solo con el encabezado; ahí se conservan las líneas del dump) |
+| `meta_vacia` | celda vacía del Excel: esa tienda no tiene meta ese mes (no es una meta en cero) |
+| `meta_de_tienda_inexistente` | meta de una tienda que no existe (BOG025) |
+
+Por entidad, bronze = filas que entran o ya estaban en silver + descartadas (consulta en `docs/consultas_athena.sql`).
+
+### Otras reglas de calidad de silver
 | Caso | Regla |
 |---|---|
-| Duplicado exacto | Mismo `_hash_registro`: se queda una fila |
-| Duplicado con otro formato | Mismo registro escrito distinto (`122920.0` vs `122920.00`, fecha en `-05` vs UTC, o una factura del dump que reaparece en un lote). Se detecta con `_hash_contenido` después de tipar y se queda la versión que llegó primero |
-| Misma llave, versiones distintas | Gana el `updated_at` más reciente; si empatan se conserva la que llegó primero, porque es un duplicado y no un cambio. Así una factura anulada después (`E` → `A`) reemplaza a la emitida |
-| Maestros y catálogos sin `updated_at` | Gana el lote más nuevo |
-| Detalle y pagos | Siguen a su factura: toman las líneas del lote más reciente que las traiga, sin pasar del lote de la versión ganadora. lote_01 manda algunas anulaciones solo con el encabezado; ahí se conservan las líneas del dump. Sin factura en silver = huérfano, se descarta |
 | Fechas | Cada fuente trae un formato (`2025-06-08 21:36:53Z`, `2026-07-12 17:04:06-05`, `2026-08-19T16:34:26Z`): todas pasan a `timestamp` (instante en UTC). `anio` y `mes` se calculan en hora de Colombia |
 | Código DANE | Ceros a la izquierda hasta 5 dígitos (`5001` → `05001`); el departamento a 2. Pasa en DIVIPOLA, tiendas y clientes (209 clientes del dump, 6 de lote_01 y 4 de lote_02) |
 | Campos vacíos | La cadena vacía pasa a `NULL`. Factura sin cliente = consumidor final (`es_consumidor_final`); sin CUFE = contingencia (`en_contingencia`) |
 | Tiendas sin coordenadas | Se usan las del municipio en DIVIPOLA y se marca `coordenadas_imputadas` (6 tiendas, entre ellas LOR001) |
-| Metas | El Excel trae un mes por columna: pasa a una fila por tienda y mes. Se descartan las celdas vacías (`meta_vacia_descartada`, 115: esa tienda no tiene meta ese mes, no es una meta en cero) y las de tiendas que no existen (`meta_de_tienda_inexistente_descartada`, 1 de BOG025) |
-| Festivos | Llave `fecha + nombre`: el 30-jun-2025 caen dos festivos |
+| Metas | El Excel trae un mes por columna: pasa a una fila por tienda y mes |
 
 ### Conteos bronze → silver (corrida completa del 1-dic-2026, `ceiba_silver.control_calidad`)
 | Entidad | Bronze | Duplicado exacto | Duplicado con otro formato | Versión vieja | De otra versión de la factura | Silver |

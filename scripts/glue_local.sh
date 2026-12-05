@@ -22,7 +22,7 @@ NEON="factura,detalle_factura,pago_factura,cliente,tienda,horario_tienda,caja,pr
 
 declare -A A=([--bucket]=$BUCKET [--fecha_ingesta]=$FECHA [--entidades]=$NEON)
 case $JOB in
-  job_extract_neon) A[--secret_name]=$(terraform -chdir=infra output -raw neon_secret_name) ;;
+  job_extract_neon) A[--secret_name]=$(terraform -chdir=infra output -raw neon_secret_name); A[--esquema_origen]=retail ;;
   job_to_bronze)    A[--fuente]=neon; A[--lote]=full_inicial ;;
   *) echo "job desconocido: $JOB" >&2; exit 1 ;;
 esac

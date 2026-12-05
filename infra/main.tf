@@ -65,6 +65,9 @@ module "etl" {
   neon_dw_secret_name = module.security.neon_dw_secret_name
   entidades_neon      = var.entidades_neon
   entidades_catalogo  = var.entidades_catalogo
+  base_silver         = module.catalog.database_names["silver"]
+  base_gold           = module.catalog.database_names["gold"]
+  zona_horaria        = var.zona_horaria
 }
 
 module "api" {
@@ -74,6 +77,13 @@ module "api" {
   limite_solicitudes_por_segundo = var.api_limite_solicitudes_por_segundo
   limite_rafaga                  = var.api_limite_rafaga
   paquete_lambda                 = "${path.root}/build/api_lambda.zip"
+}
+
+module "orchestration" {
+  source        = "./modules/orchestration"
+  project       = var.project
+  job_names     = module.etl.job_names
+  crawler_names = module.catalog.crawler_names
 }
 
 module "observability" {

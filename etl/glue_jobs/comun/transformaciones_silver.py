@@ -2,11 +2,12 @@
 Reglas de silver propias de algunas entidades: separar los anidados de lote_02, pasar las metas a
 una fila por mes y los cruces con DIVIPOLA, tienda y factura.
 
-Las funciones reciben y devuelven DataFrames; los conteos de cada regla quedan en ControlCalidad.
+Las funciones reciben y devuelven DataFrames. Las que quitan filas devuelven también las descartadas,
+con la columna _motivo, para guardarlas en la cuarentena.
 """
 import re
 
-from pyspark.sql import DataFrame, Window
+from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 from pyspark.sql import types as T
 
@@ -17,6 +18,12 @@ from comun.hash_registro import calcular_hash_sha256_de_columnas
 from comun.nombres_columnas import pasar_nombre_a_camel_case, pasar_nombre_a_snake_case
 
 COLUMNAS_DE_CONTROL = ["_lote", "_fecha_ingesta", "_prioridad"]
+
+# Motivos con que estas reglas mandan filas a la cuarentena (comun/cuarentena.py)
+MOTIVO_META_VACIA = "meta_vacia"
+MOTIVO_META_DE_TIENDA_INEXISTENTE = "meta_de_tienda_inexistente"
+MOTIVO_LINEA_SIN_FACTURA = "linea_sin_factura"
+MOTIVO_LINEA_DE_OTRA_VERSION = "linea_de_otra_version_de_la_factura"
 
 # Columnas de metas_venta.xlsx: una por mes, con el mes abreviado y el año en dos dígitos (ene_25)
 PATRON_COLUMNA_MES = r"[a-z]{3}_\d{2}"
@@ -87,17 +94,16 @@ def completar_tienda_con_datos_del_municipio(
     return tiendas
 
 
-def descartar_metas_vacias_o_de_tiendas_inexistentes(
-    metas: DataFrame, tiendas: DataFrame, control: ControlCalidad
-) -> DataFrame:
+def separar_metas_validas_de_las_descartadas(metas: DataFrame, tiendas: DataFrame) -> tuple[DataFrame, DataFrame]:
     """Una celda vacía del Excel es una tienda sin meta ese mes (no una meta en cero). Las metas de
-    tiendas que no existen (BOG025) también se descartan."""
-    control.registrar_conteo("metas_venta", "meta_vacia_descartada", metas.filter(F.col("meta_venta").isNull()).count())
-    metas = metas.filter(F.col("meta_venta").isNotNull())
-    codigos_tienda = tiendas.select("cod_tienda")
-    metas_sin_tienda = metas.join(codigos_tienda, "cod_tienda", "left_anti")
-    control.registrar_conteo("metas_venta", "meta_de_tienda_inexistente_descartada", metas_sin_tienda.count())
-    return metas.join(codigos_tienda, "cod_tienda", "left_semi")
+    tiendas que no existen (BOG025) tampoco entran. Devuelve (válidas, descartadas con _motivo)."""
+    codigos_tienda = tiendas.select("cod_tienda").withColumn("_tienda_existe", F.lit(True))
+    metas = metas.join(codigos_tienda, "cod_tienda", "left").withColumn(
+        "_motivo",
+        F.when(F.col("meta_venta").isNull(), MOTIVO_META_VACIA)
+        .when(F.col("_tienda_existe").isNull(), MOTIVO_META_DE_TIENDA_INEXISTENTE),
+    ).drop("_tienda_existe")
+    return metas.filter(F.col("_motivo").isNull()).drop("_motivo"), metas.filter(F.col("_motivo").isNotNull())
 
 
 def marcar_cliente_empresa_y_municipio_valido(clientes: DataFrame, municipios: DataFrame) -> DataFrame:
@@ -126,31 +132,23 @@ def agregar_anio_mes_y_marcas_de_factura(facturas: DataFrame, zona_horaria: str,
     return facturas
 
 
-def quedarse_con_lineas_de_la_version_ganadora_de_su_factura(
-    entidad: str, lineas: DataFrame, facturas_silver: DataFrame, control: ControlCalidad
-) -> DataFrame:
+def separar_lineas_de_la_version_ganadora_de_su_factura(
+    lineas: DataFrame, facturas_silver: DataFrame
+) -> tuple[DataFrame, DataFrame]:
     """Detalle y pagos: cada factura toma las líneas del lote más reciente que las traiga, sin pasar
     del lote de su versión ganadora. Un lote puede mandar solo el encabezado de una factura anulada
-    (lote_01 lo hace): en ese caso se conservan las líneas que ya venían del dump. Las líneas sin
-    factura en silver (huérfanas) se descartan."""
+    (lote_01 lo hace): en ese caso se conservan las líneas que ya venían del dump.
+
+    Devuelve (líneas elegidas, descartadas con _motivo): linea_sin_factura si la factura no está en
+    silver (huérfana) o linea_de_otra_version_de_la_factura si es de otro lote."""
     facturas = facturas_silver.select(*LLAVE_FACTURA, F.col("_prioridad").alias("_prioridad_factura"), "anio", "mes")
     lineas = lineas.join(facturas, LLAVE_FACTURA, "left")
-    filas_huerfanas = lineas.filter(F.col("_prioridad_factura").isNull()).count()
-    control.registrar_conteo(entidad, "huerfanos_sin_factura_descartados", filas_huerfanas)
-    lote_mas_reciente_de_la_factura = F.max("_prioridad").over(Window.partitionBy(*LLAVE_FACTURA))
-    elegidas = (
-        lineas.filter(F.col("_prioridad") <= F.col("_prioridad_factura"))
-        .withColumn("_prioridad_lineas", lote_mas_reciente_de_la_factura)
-        .filter(F.col("_prioridad") == F.col("_prioridad_lineas"))
-        .drop("_prioridad_factura", "_prioridad_lineas")
-    ).cache()
-    control.registrar_conteo(
-        entidad, "de_otra_version_de_la_factura_descartados", lineas.count() - filas_huerfanas - elegidas.count()
-    )
-    return elegidas
-
-
-def quedarse_con_la_primera_fila_de_cada_grupo(datos: DataFrame, columnas_grupo: list[str], orden: list) -> DataFrame:
-    """Numera las filas de cada grupo según `orden` y deja solo la primera."""
-    ventana = Window.partitionBy(*columnas_grupo).orderBy(*orden)
-    return datos.withColumn("_orden", F.row_number().over(ventana)).filter("_orden = 1").drop("_orden")
+    lineas_posibles = lineas.filter(F.col("_prioridad") <= F.col("_prioridad_factura"))
+    lote_de_las_lineas = lineas_posibles.groupBy(*LLAVE_FACTURA).agg(F.max("_prioridad").alias("_prioridad_lineas"))
+    lineas = lineas.join(lote_de_las_lineas, LLAVE_FACTURA, "left").withColumn(
+        "_motivo",
+        F.when(F.col("_prioridad_factura").isNull(), MOTIVO_LINEA_SIN_FACTURA)
+        .when(F.col("_prioridad") != F.col("_prioridad_lineas"), MOTIVO_LINEA_DE_OTRA_VERSION)
+        .when(F.col("_prioridad_lineas").isNull(), MOTIVO_LINEA_DE_OTRA_VERSION),
+    ).drop("_prioridad_factura", "_prioridad_lineas")
+    return lineas.filter(F.col("_motivo").isNull()).drop("_motivo"), lineas.filter(F.col("_motivo").isNotNull())

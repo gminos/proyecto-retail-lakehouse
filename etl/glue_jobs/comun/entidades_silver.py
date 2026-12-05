@@ -1,6 +1,11 @@
 """
-Definición de cada entidad de silver: columnas (nombre -> expresión de limpieza), llave de negocio,
-columna de versión y si va particionada por anio/mes.
+Definición de cada entidad de silver:
+  columnas          nombre en silver -> expresión de limpieza sobre la columna de bronze
+  llave_duplicidad  llave de negocio: dos filas con la misma llave son duplicadas y solo una queda
+                    en silver (criterio en comun/deduplicacion.py; las demás van a la cuarentena)
+  version           columna que decide qué versión gana; sin ella gana el lote más nuevo
+  sigue_a_factura   detalle y pagos: solo entran las líneas de la versión ganadora de su factura
+  particionada      partición por anio/mes de la venta
 
 El orden del diccionario es el orden en que se procesan: tienda se cruza con DIVIPOLA, metas con
 tienda, y detalle y pagos con factura.
@@ -38,7 +43,7 @@ def definir_entidades_silver(
                 "latitud": convertir_texto_a_decimal("latitud", 9, 6),
                 "longitud": convertir_texto_a_decimal("longitud", 9, 6),
             },
-            "llave": ["cod_municipio_dane"],
+            "llave_duplicidad": ["cod_municipio_dane"],
         },
         "festivos_colombia": {
             "columnas": {
@@ -47,7 +52,7 @@ def definir_entidades_silver(
                 "tipo": limpiar_texto_vacio_a_nulo("tipo"),
             },
             # El 30-jun-2025 caen dos festivos (Sagrado Corazón y San Pedro y San Pablo): la fecha sola no es llave
-            "llave": ["fecha", "nombre"],
+            "llave_duplicidad": ["fecha", "nombre"],
         },
         "zona_comercial": {
             "columnas": {
@@ -56,7 +61,7 @@ def definir_entidades_silver(
                 "gerente_zona": limpiar_texto_vacio_a_nulo("gerente_zona"),
                 "activa": convertir_texto_a_booleano("activa"),
             },
-            "llave": ["cod_zona"],
+            "llave_duplicidad": ["cod_zona"],
         },
         "categoria": {
             "columnas": {
@@ -65,7 +70,7 @@ def definir_entidades_silver(
                 "cod_categoria_padre": limpiar_texto_vacio_a_nulo("cod_categoria_padre"),
                 "nivel": convertir_texto_a_entero("nivel"),
             },
-            "llave": ["cod_categoria"],
+            "llave_duplicidad": ["cod_categoria"],
         },
         "marca": {
             "columnas": {
@@ -74,7 +79,7 @@ def definir_entidades_silver(
                 "es_marca_propia": convertir_texto_a_booleano("es_marca_propia"),
                 "pais_origen": limpiar_texto_vacio_a_nulo("pais_origen"),
             },
-            "llave": ["cod_marca"],
+            "llave_duplicidad": ["cod_marca"],
         },
         "canal_venta": {
             "columnas": {
@@ -82,7 +87,7 @@ def definir_entidades_silver(
                 "nombre": limpiar_texto_vacio_a_nulo("nombre"),
                 "es_digital": convertir_texto_a_booleano("es_digital"),
             },
-            "llave": ["cod_canal"],
+            "llave_duplicidad": ["cod_canal"],
         },
         "medio_pago": {
             "columnas": {
@@ -90,7 +95,7 @@ def definir_entidades_silver(
                 "nombre": limpiar_texto_vacio_a_nulo("nombre"),
                 "tipo": limpiar_texto_vacio_a_nulo("tipo"),
             },
-            "llave": ["cod_medio_pago"],
+            "llave_duplicidad": ["cod_medio_pago"],
         },
         "producto": {
             "columnas": {
@@ -106,7 +111,7 @@ def definir_entidades_silver(
                 "activo": convertir_texto_a_booleano("activo"),
                 "fecha_creacion": convertir_texto_a_fecha("fecha_creacion", formato_fecha),
             },
-            "llave": ["sku"],
+            "llave_duplicidad": ["sku"],
         },
         "precio_producto": {
             "columnas": {
@@ -116,7 +121,7 @@ def definir_entidades_silver(
                 "vigente_hasta": convertir_texto_a_fecha("vigente_hasta", formato_fecha),
                 "precio_venta": convertir_texto_a_decimal("precio_venta"),
             },
-            "llave": ["sku", "cod_zona", "vigente_desde"],
+            "llave_duplicidad": ["sku", "cod_zona", "vigente_desde"],
         },
         "caja": {
             "columnas": {
@@ -126,7 +131,7 @@ def definir_entidades_silver(
                 "serial_equipo": limpiar_texto_vacio_a_nulo("serial_equipo"),
                 "activa": convertir_texto_a_booleano("activa"),
             },
-            "llave": ["cod_tienda", "num_caja"],
+            "llave_duplicidad": ["cod_tienda", "num_caja"],
         },
         "horario_tienda": {
             "columnas": {
@@ -138,7 +143,7 @@ def definir_entidades_silver(
                 "hora_cierre": extraer_hora_del_dia("hora_cierre", formatos_marca_tiempo, formato_hora),
                 "es_24h": convertir_texto_a_booleano("es_24h"),
             },
-            "llave": ["cod_tienda", "dia_semana", "vigente_desde"],
+            "llave_duplicidad": ["cod_tienda", "dia_semana", "vigente_desde"],
         },
         "tienda": {
             "columnas": {
@@ -158,7 +163,7 @@ def definir_entidades_silver(
                 "telefono": limpiar_texto_vacio_a_nulo("telefono"),
                 "updated_at": convertir_texto_a_marca_tiempo_utc("updated_at", formatos_marca_tiempo),
             },
-            "llave": ["cod_tienda"],
+            "llave_duplicidad": ["cod_tienda"],
             "version": "updated_at",
         },
         "metas_venta": {
@@ -169,7 +174,7 @@ def definir_entidades_silver(
                 "mes": convertir_texto_a_entero("mes"),
                 "meta_venta": convertir_texto_a_decimal("meta_venta", 16, 2),
             },
-            "llave": ["cod_tienda", "anio", "mes"],
+            "llave_duplicidad": ["cod_tienda", "anio", "mes"],
         },
         "cliente": {
             "columnas": {
@@ -187,7 +192,7 @@ def definir_entidades_silver(
                 "fecha_registro": convertir_texto_a_marca_tiempo_utc("fecha_registro", formatos_marca_tiempo),
                 "updated_at": convertir_texto_a_marca_tiempo_utc("updated_at", formatos_marca_tiempo),
             },
-            "llave": ["tipo_documento", "numero_documento"],
+            "llave_duplicidad": ["tipo_documento", "numero_documento"],
             "version": "updated_at",
         },
         "factura": {
@@ -208,7 +213,7 @@ def definir_entidades_silver(
                 "estado": limpiar_texto_vacio_a_nulo("estado"),
                 "updated_at": convertir_texto_a_marca_tiempo_utc("updated_at", formatos_marca_tiempo),
             },
-            "llave": ["cod_tienda", "prefijo", "numero"],
+            "llave_duplicidad": ["cod_tienda", "prefijo", "numero"],
             "version": "updated_at",
             "particionada": True,
         },
@@ -225,7 +230,7 @@ def definir_entidades_silver(
                 "iva_linea": convertir_texto_a_decimal("iva_linea"),
                 "total_linea": convertir_texto_a_decimal("total_linea"),
             },
-            "llave": ["cod_tienda", "prefijo", "numero", "linea"],
+            "llave_duplicidad": ["cod_tienda", "prefijo", "numero", "linea"],
             "sigue_a_factura": True,
             "particionada": True,
         },
@@ -241,7 +246,7 @@ def definir_entidades_silver(
                 "cuotas": convertir_texto_a_entero("cuotas"),
                 "num_autorizacion": limpiar_texto_vacio_a_nulo("num_autorizacion"),
             },
-            "llave": ["cod_tienda", "prefijo", "numero", "secuencia"],
+            "llave_duplicidad": ["cod_tienda", "prefijo", "numero", "secuencia"],
             "sigue_a_factura": True,
             "particionada": True,
         },

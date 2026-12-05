@@ -31,5 +31,5 @@ class ControlCalidad:
 
     def agregar_conteos_a_tabla(self, spark: SparkSession, nombre_tabla: str, ubicacion: str):
         conteos = spark.createDataFrame(self.conteos, ESQUEMA_CONTROL_CALIDAD)
-        crear_tabla_iceberg_si_no_existe(spark, nombre_tabla, conteos, ubicacion, particionar_por_anio_mes=False)
+        crear_tabla_iceberg_si_no_existe(spark, nombre_tabla, conteos, ubicacion, columnas_particion=[])
         conteos.writeTo(nombre_tabla).append()

@@ -7,9 +7,10 @@ separadas por tema:
   glue.py                    arranque del job (logs, parámetros, sesión de Spark)
   iceberg.py                 configuración del catálogo Iceberg y escritura de tablas
   s3.py                      consultas a S3 (particiones y extensiones de archivos)
-  fechas.py                  fecha de ingesta, hora de Colombia y llave de fecha AAAAMMDD
+  fechas.py                  hora local y llave de fecha AAAAMMDD
   hash_registro.py           hash SHA-256 de un registro (_hash_registro, _hash_contenido)
   nombres_columnas.py        snake_case y camelCase (sin Spark, se prueba con pytest)
+  parametros.py              listas y fecha de ingesta que llegan como parámetro (sin Spark)
   limpieza.py                conversión de tipos y estandarización de silver
   entidades_silver.py        columnas, llave y versión de cada entidad de silver
   transformaciones_silver.py reglas de silver (anidados, metas, cruces con DIVIPOLA y factura)

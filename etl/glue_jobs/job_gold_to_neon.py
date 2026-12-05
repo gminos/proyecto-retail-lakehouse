@@ -22,9 +22,13 @@ El esquema lo crea el rol dueño (etl/sql/neon_dw_esquema.sql con scripts/config
 este job se conecta con el rol ceiba_cargador, que solo puede leer y escribir filas en gold y
 usar el esquema carga.
 
-Parámetros:
+Parámetros (valores por defecto en Terraform):
   --bucket
-  --secret_name   secreto con la conexión del rol ceiba_cargador (JSON)
+  --secret_name       secreto con la conexión del rol ceiba_cargador (JSON)
+  --catalogo_iceberg  nombre del catálogo Iceberg en Spark (glue_catalog)
+  --base_gold         base de gold en el Glue Data Catalog (ceiba_gold)
+  --esquema_destino   esquema de la estrella en Neon dw (gold)
+  --esquema_paso      esquema de las tablas de paso en Neon dw (carga)
 """
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
@@ -35,7 +39,11 @@ from comun.conexion_neon import (
     construir_url_jdbc_postgres,
     leer_conexion_neon_desde_secreto,
 )
-from comun.glue import configurar_logs_del_job, iniciar_job_glue, leer_parametros_del_job
+from comun.glue import (
+    configurar_logs_del_job,
+    iniciar_job_glue,
+    leer_parametros_del_job,
+)
 from comun.iceberg import crear_configuracion_spark_con_iceberg
 from comun.sql_neon import (
     construir_filtro_de_un_mes_por_llave_de_fecha,
@@ -46,12 +54,13 @@ from comun.sql_neon import (
 
 logger = configurar_logs_del_job("job_gold_to_neon")
 
-parametros = leer_parametros_del_job(["bucket", "secret_name"])
-
-CATALOGO = "glue_catalog"
-BASE_GOLD = "ceiba_gold"
-ESQUEMA_DESTINO = "gold"
-ESQUEMA_PASO = "carga"
+parametros = leer_parametros_del_job(
+    ["bucket", "secret_name", "catalogo_iceberg", "base_gold", "esquema_destino", "esquema_paso"]
+)
+CATALOGO = parametros["catalogo_iceberg"]
+BASE_GOLD = parametros["base_gold"]
+ESQUEMA_DESTINO = parametros["esquema_destino"]
+ESQUEMA_PASO = parametros["esquema_paso"]
 
 spark_context, spark, job = iniciar_job_glue(
     parametros, crear_configuracion_spark_con_iceberg(CATALOGO, f"s3://{parametros['bucket']}/gold")

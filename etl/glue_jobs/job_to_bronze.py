@@ -22,28 +22,33 @@ anterior. Si alguna entidad ya tiene ese lote, el job falla antes de escribir na
 
 Destino: s3://<bucket>/bronze/<entidad>/fuente=<fuente>/lote=<lote>/part-*.parquet
 
-Parámetros: --bucket --fuente (neon|drive|lote_xx) --entidades --fecha_ingesta (YYYY-MM-DD|auto) --lote
+Parámetros (todos los envía quien lanza la corrida, Step Functions o carga_full.sh):
+  --bucket
+  --fuente         neon | drive | lote_xx (carpeta fuente= de landing)
+  --entidades      entidades separadas por coma
+  --fecha_ingesta  AAAA-MM-DD (partición fecha_ingesta= de landing que se lee)
+  --lote           full_inicial | catalogos_inicial | lote_xx (partición lote= de bronze)
 """
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.types import ArrayType, MapType, StructType
 
-from comun.fechas import calcular_fecha_ingesta
-from comun.glue import configurar_logs_del_job, iniciar_job_glue, leer_parametros_del_job, separar_lista_por_comas
+from comun.glue import (
+    configurar_logs_del_job,
+    iniciar_job_glue,
+    leer_parametros_del_job,
+)
 from comun.hash_registro import calcular_hash_sha256_de_columnas
+from comun.parametros import separar_lista_por_comas, validar_fecha_ingesta
 from comun.s3 import listar_extensiones_de_archivos, ruta_s3_tiene_archivos
 
 logger = configurar_logs_del_job("job_to_bronze")
-
-# Formatos y zona horaria en variables, no sueltos donde se usan
-ZONA_HORARIA = "America/Bogota"
-FORMATO_FECHA_INGESTA = "%Y-%m-%d"  # Python (strftime): nombre de la partición fecha_ingesta=
 
 parametros = leer_parametros_del_job(["bucket", "fuente", "entidades", "fecha_ingesta", "lote"])
 spark_context, spark, job = iniciar_job_glue(parametros)
 
 bucket, fuente, lote = parametros["bucket"], parametros["fuente"], parametros["lote"]
-fecha_ingesta = calcular_fecha_ingesta(parametros["fecha_ingesta"], ZONA_HORARIA, FORMATO_FECHA_INGESTA)
+fecha_ingesta = validar_fecha_ingesta(parametros["fecha_ingesta"])
 origen = "neon" if fuente == "neon" else "archivo"
 
 
