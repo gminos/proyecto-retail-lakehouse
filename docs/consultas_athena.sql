@@ -45,18 +45,30 @@ FROM ceiba_silver.control_calidad
 WHERE fecha_proceso = (SELECT max(fecha_proceso) FROM ceiba_silver.control_calidad)
 ORDER BY entidad, regla;
 
--- Cuadre bronze - descartadas = escritas, por entidad, en la última corrida de cada una (esperado: sin filas)
--- "descartadas" suma todas las reglas que quitan filas (incluye ya_estaba_en_silver_descartada al repetir un lote)
+-- Cuadre por entidad en la última corrida de cada una (esperado: sin filas):
+-- bronze = descartadas (todas quedan en la cuarentena) + insertadas + reemplazan + ya estaban sin cambios
 WITH ultima AS (SELECT entidad, max(fecha_proceso) AS fecha_proceso FROM ceiba_silver.control_calidad GROUP BY entidad),
      conteos AS (
        SELECT c.entidad,
               max(CASE WHEN regla = 'filas_bronze' THEN filas END) AS bronze,
-              sum(CASE WHEN regla LIKE '%descartad%' THEN filas ELSE 0 END) AS descartadas,
-              sum(CASE WHEN regla IN ('insertada', 'version_nueva_reemplaza') THEN filas ELSE 0 END) AS escritas
+              sum(CASE WHEN regla LIKE 'descartada_%' THEN filas ELSE 0 END) AS descartadas,
+              sum(CASE WHEN regla IN ('insertada', 'version_nueva_reemplaza', 'ya_estaba_en_silver_sin_cambios')
+                       THEN filas ELSE 0 END) AS a_silver
        FROM ceiba_silver.control_calidad c JOIN ultima u ON u.entidad = c.entidad AND u.fecha_proceso = c.fecha_proceso
        GROUP BY c.entidad)
-SELECT entidad, bronze, descartadas, escritas, bronze - descartadas - escritas AS diferencia
-FROM conteos WHERE bronze - descartadas - escritas <> 0;
+SELECT entidad, bronze, descartadas, a_silver, bronze - descartadas - a_silver AS diferencia
+FROM conteos WHERE bronze - descartadas - a_silver <> 0;
+
+-- Cuarentena: filas descartadas por entidad y motivo
+SELECT entidad, motivo, count(*) AS filas
+FROM ceiba_silver.registros_descartados
+GROUP BY 1, 2 ORDER BY 1, 2;
+
+-- Por qué salió una factura: la llave y el registro completo de cada descarte
+SELECT motivo, llave, _lote, registro
+FROM ceiba_silver.registros_descartados
+WHERE entidad = 'factura' AND motivo = 'version_anterior_misma_llave'
+LIMIT 20;
 
 -- Facturas por lote: bronze vs silver (lo que falta en silver son duplicados o versiones reemplazadas)
 WITH bronze AS (SELECT lote, count(*) AS filas FROM ceiba_bronze.factura GROUP BY lote),

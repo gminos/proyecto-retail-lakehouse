@@ -31,11 +31,12 @@ def tabla_iceberg_existe(spark: SparkSession, nombre_tabla: str) -> bool:
 
 
 def crear_tabla_iceberg_si_no_existe(
-    spark: SparkSession, nombre_tabla: str, datos: DataFrame, ubicacion: str, particionar_por_anio_mes: bool
+    spark: SparkSession, nombre_tabla: str, datos: DataFrame, ubicacion: str, columnas_particion: list[str]
 ):
-    """CREATE TABLE IF NOT EXISTS con las columnas y tipos de `datos` (Iceberg formato 2)."""
+    """CREATE TABLE IF NOT EXISTS con las columnas y tipos de `datos` (Iceberg formato 2), particionada
+    por las columnas dadas (lista vacía = sin partición)."""
     columnas = ", ".join(f"`{campo.name}` {campo.dataType.simpleString()}" for campo in datos.schema.fields)
-    particion = "PARTITIONED BY (anio, mes)" if particionar_por_anio_mes else ""
+    particion = f"PARTITIONED BY ({', '.join(columnas_particion)})" if columnas_particion else ""
     spark.sql(
         f"CREATE TABLE IF NOT EXISTS {nombre_tabla} ({columnas}) USING iceberg {particion} "
         f"LOCATION '{ubicacion}' TBLPROPERTIES ('format-version'='2')"

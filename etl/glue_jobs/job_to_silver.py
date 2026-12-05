@@ -5,28 +5,33 @@ bronze (texto, un lote por partición) -> silver (tablas Iceberg tipadas, sin du
 
 Qué hace con cada entidad:
   1. Lee de bronze los lotes pedidos (--lotes) y pasa los nombres de columna a snake_case
-     (lote_02 llega en camelCase: codTienda -> cod_tienda).
-  2. lote_02 trae el detalle y los pagos anidados dentro de cada factura: se separan en filas.
-  3. Tipa (fechas, números, booleanos) y estandariza (código DANE a 5 dígitos, vacíos a NULL).
-  4. Deduplica y hace upsert con MERGE INTO por la llave de negocio.
+     (lote_02 llega en camelCase: codTienda -> cod_tienda). lote_02 trae el detalle y los pagos
+     anidados dentro de cada factura: se separan en filas.
+  2. Tipa (fechas, números, booleanos) y estandariza (código DANE a 5 dígitos, vacíos a NULL).
+  3. Valida la duplicidad por la llave de negocio de la entidad (llave_duplicidad en
+     comun/entidades_silver.py) y deja una fila por llave con un criterio declarado
+     (comun/deduplicacion.py): la versión más nueva; si empatan, la que llegó primero.
+  4. Compara con lo que ya hay en silver y hace upsert con MERGE INTO por esa llave: solo entra lo
+     nuevo o lo estrictamente más nuevo.
 
-Reglas de deduplicación (también en el README):
-  - Duplicado exacto: mismo _hash_registro. Se queda una sola fila.
-  - Duplicado tras tipar: el mismo registro con otro formato (122920.0 vs 122920.00, fechas en
-    -05 vs UTC). Se detecta con _hash_contenido, calculado sobre las columnas ya tipadas.
-  - Misma llave, versiones distintas: gana el updated_at más reciente. Si empatan, se conserva
-    la versión que llegó primero (el lote más antiguo), porque es un duplicado y no un cambio.
-    Así una factura anulada después (E -> A con updated_at posterior) reemplaza a la emitida.
-  - Entidades sin updated_at (maestros, catálogos): gana el lote más nuevo.
-  - Detalle y pagos siguen a su factura (ver comun/transformaciones_silver.py).
-  - Código DANE: se completa con ceros a la izquierda hasta 5 dígitos (5001 -> 05001).
-  - Tienda sin coordenadas: se usan las del municipio (DIVIPOLA) y se marca coordenadas_imputadas.
-  - Metas de tiendas que no existen (BOG025): se descartan.
+Ninguna fila se borra sin rastro: la que no entra a silver queda en la cuarentena
+ceiba_silver.registros_descartados, con su motivo, su llave y el registro en JSON:
+  llave_nula                           le falta una columna de la llave
+  duplicado_exacto                     igual a la ganadora en bronze (mismo _hash_registro)
+  duplicado_mismo_contenido            igual a la ganadora ya tipada, escrita distinto (122920.0 vs 122920.00)
+  version_anterior_misma_llave         misma llave, otros datos y una versión más vieja
+  no_es_mas_nueva_que_silver           silver ya tiene esa llave con una versión igual o más nueva
+  linea_sin_factura                    detalle o pago cuya factura no está en silver
+  linea_de_otra_version_de_la_factura  detalle o pago de un lote distinto al de la versión ganadora
+  meta_vacia, meta_de_tienda_inexistente   celda vacía del Excel o tienda que no existe (BOG025)
+
+Además: tienda sin coordenadas toma las del municipio (DIVIPOLA) y se marca coordenadas_imputadas.
 
 Volver a correr el job con los mismos lotes no cambia nada: el MERGE solo actualiza cuando la
-versión que llega es estrictamente más nueva.
+versión que llega es estrictamente más nueva, y la cuarentena no repite filas.
 
-Cada corrida deja en ceiba_silver.control_calidad cuántas filas quitó o cambió cada regla.
+Cada corrida deja en ceiba_silver.control_calidad cuántas filas hay en bronze, cuántas salieron por
+cada motivo y cuántas se insertaron, reemplazaron o ya estaban: bronze = silver + descartadas.
 
 Las columnas de cada entidad están en comun/entidades_silver.py y las funciones de limpieza en
 comun/limpieza.py; este archivo solo tiene el flujo.
@@ -43,12 +48,19 @@ Parámetros (Terraform deja los valores por defecto; Step Functions envía --lot
   --formatos_marca_tiempo  patrones de Spark de las fechas con hora, separados por "|"; se prueban en orden
 """
 from datetime import UTC, datetime
+from functools import reduce
 
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 from pyspark.sql.utils import AnalysisException
 
 from comun.calidad import ControlCalidad
+from comun.cuarentena import guardar_en_cuarentena, preparar_filas_para_cuarentena
+from comun.deduplicacion import (
+    MOTIVO_NO_ES_MAS_NUEVA_QUE_SILVER,
+    comparar_con_lo_que_ya_esta_en_silver,
+    separar_ganadoras_y_duplicadas_por_llave,
+)
 from comun.entidades_silver import CAMPOS_ANIDADOS_EN_FACTURA, definir_entidades_silver
 from comun.glue import (
     configurar_logs_del_job,
@@ -68,12 +80,11 @@ from comun.parametros import separar_lista_por_comas, separar_lista_por_separado
 from comun.transformaciones_silver import (
     agregar_anio_mes_y_marcas_de_factura,
     completar_tienda_con_datos_del_municipio,
-    descartar_metas_vacias_o_de_tiendas_inexistentes,
     despivotar_metas_a_una_fila_por_mes,
     marcar_cliente_empresa_y_municipio_valido,
-    quedarse_con_la_primera_fila_de_cada_grupo,
-    quedarse_con_lineas_de_la_version_ganadora_de_su_factura,
+    separar_lineas_de_la_version_ganadora_de_su_factura,
     separar_lista_json_en_filas,
+    separar_metas_validas_de_las_descartadas,
 )
 
 logger = configurar_logs_del_job("job_to_silver")
@@ -98,6 +109,8 @@ spark_context, spark, job = iniciar_job_glue(
 
 ENTIDADES = definir_entidades_silver(FORMATO_FECHA, FORMATOS_MARCA_TIEMPO, FORMATO_HORA)
 control = ControlCalidad(lotes, datetime.now(UTC), logger)
+TABLA_CUARENTENA = "registros_descartados"
+MOTIVO_LLAVE_NULA = "llave_nula"
 
 
 def nombre_tabla_silver(entidad: str) -> str:
@@ -141,101 +154,97 @@ def unir_lotes_de_bronze(entidad: str) -> DataFrame | None:
     return datos
 
 
-def aplicar_reglas_propias_de_la_entidad(entidad: str, datos: DataFrame) -> DataFrame:
-    """Cruces y marcas que solo aplican a algunas entidades, después de tipar."""
+def aplicar_reglas_propias_de_la_entidad(entidad: str, datos: DataFrame) -> tuple[DataFrame, DataFrame | None]:
+    """Cruces, marcas y descartes que solo aplican a algunas entidades, después de deduplicar.
+    Devuelve (filas que siguen, filas descartadas con _motivo o None)."""
     if entidad == "tienda":
-        return completar_tienda_con_datos_del_municipio(datos, leer_tabla_silver("divipola_geografia"), control)
+        return completar_tienda_con_datos_del_municipio(datos, leer_tabla_silver("divipola_geografia"), control), None
     if entidad == "metas_venta":
-        return descartar_metas_vacias_o_de_tiendas_inexistentes(datos, leer_tabla_silver("tienda"), control)
+        return separar_metas_validas_de_las_descartadas(datos, leer_tabla_silver("tienda"))
     if entidad == "cliente":
-        return marcar_cliente_empresa_y_municipio_valido(datos, leer_tabla_silver("divipola_geografia"))
+        return marcar_cliente_empresa_y_municipio_valido(datos, leer_tabla_silver("divipola_geografia")), None
     if entidad == "factura":
-        return agregar_anio_mes_y_marcas_de_factura(datos, ZONA_HORARIA, control)
-    return datos
-
-
-def registrar_como_quedan_frente_a_silver(entidad: str, candidatos: DataFrame, llave: list[str], columna_version: str):
-    """Cuenta cuántas filas son nuevas, cuántas reemplazan una versión vieja y cuántas ya estaban."""
-    existentes = leer_tabla_silver(entidad).select(
-        *llave, F.col(columna_version).alias("_version_destino"), F.lit(True).alias("_ya_en_silver")
-    )
-    clasificados = candidatos.join(existentes, llave, "left").withColumn(
-        "_clase",
-        F.when(F.col("_ya_en_silver").isNull(), "insertada")
-        .when(F.col(columna_version) > F.col("_version_destino"), "version_nueva_reemplaza")
-        .otherwise("ya_estaba_en_silver_descartada"),
-    )
-    for clase, filas in clasificados.groupBy("_clase").count().collect():
-        control.registrar_conteo(entidad, clase, filas)
+        return agregar_anio_mes_y_marcas_de_factura(datos, ZONA_HORARIA, control), None
+    return datos, None
 
 
 def procesar_entidad_en_silver(entidad: str):
     definicion = ENTIDADES[entidad]
-    llave = definicion["llave"]
+    llave_duplicidad = definicion["llave_duplicidad"]
     columna_version = definicion.get("version") or "_prioridad"
+    columnas_negocio = list(definicion["columnas"])
 
     datos_bronze = unir_lotes_de_bronze(entidad)
     if datos_bronze is None:
         logger.info("%s: ninguno de los lotes %s la trae, se omite", entidad, lotes)
         return
     datos_bronze = datos_bronze.cache()
-    filas_bronze = datos_bronze.count()
-    control.registrar_conteo(entidad, "filas_bronze", filas_bronze)
+    control.registrar_conteo(entidad, "filas_bronze", datos_bronze.count())
+    descartes = []  # filas que no entran a silver, cada una con su _motivo
 
-    # 1. Duplicados exactos (mismo _hash_registro)
-    sin_exactos = datos_bronze.dropDuplicates(["_hash_registro"])
-    control.registrar_conteo(entidad, "duplicado_exacto_descartado", filas_bronze - sin_exactos.count())
-
-    # 2. Tipar y estandarizar
-    tipados = sin_exactos.select(
+    # 1. Tipar y estandarizar. _hash_contenido sirve para reconocer el mismo registro escrito distinto.
+    tipados = datos_bronze.select(
         *[expresion.alias(nombre) for nombre, expresion in definicion["columnas"].items()],
         "_lote", "_fecha_ingesta", "_hash_registro", "_prioridad",
-    ).withColumn("_hash_contenido", calcular_hash_sha256_de_columnas(list(definicion["columnas"])))
-    control.registrar_conteo(
-        entidad, "llave_nula_descartada", tipados.filter(" OR ".join(f"{columna} IS NULL" for columna in llave)).count()
-    )
-    tipados = tipados.dropna(subset=llave)
+    ).withColumn("_hash_contenido", calcular_hash_sha256_de_columnas(columnas_negocio))
 
-    # Detalle y pagos: primero se quedan solo los del lote de la versión ganadora de su factura
+    # 2. Sin llave no se puede validar la duplicidad: la fila va a la cuarentena
+    llave_incompleta = " OR ".join(f"{columna} IS NULL" for columna in llave_duplicidad)
+    descartes.append(tipados.filter(llave_incompleta).withColumn("_motivo", F.lit(MOTIVO_LLAVE_NULA)))
+    tipados = tipados.filter(f"NOT ({llave_incompleta})")
+
+    # 3. Detalle y pagos: solo las líneas del lote de la versión ganadora de su factura
     if definicion.get("sigue_a_factura"):
-        tipados = quedarse_con_lineas_de_la_version_ganadora_de_su_factura(
-            entidad, tipados, leer_tabla_silver("factura"), control
-        ).cache()
-    filas_tipadas = tipados.count()
+        tipados, lineas_descartadas = separar_lineas_de_la_version_ganadora_de_su_factura(
+            tipados, leer_tabla_silver("factura")
+        )
+        descartes.append(lineas_descartadas)
 
-    # 3. Duplicados tras tipar (mismo contenido con otro formato): se queda el que llegó primero
-    sin_duplicados = quedarse_con_la_primera_fila_de_cada_grupo(
-        tipados, ["_hash_contenido"], [F.col("_prioridad"), F.col("_hash_registro")]
-    ).cache()
-    filas_sin_duplicados = sin_duplicados.count()
-    control.registrar_conteo(entidad, "duplicado_tras_tipar_descartado", filas_tipadas - filas_sin_duplicados)
+    # 4. Duplicados por llave: una fila por llave de duplicidad, según el criterio de comun/deduplicacion.py
+    ganadoras, duplicadas = separar_ganadoras_y_duplicadas_por_llave(tipados, llave_duplicidad, columna_version)
+    descartes.append(duplicadas)
 
-    # 4. Misma llave dentro de los lotes: gana la versión más nueva; si empatan, la que llegó primero
-    candidatos = quedarse_con_la_primera_fila_de_cada_grupo(
-        sin_duplicados, llave,
-        [F.col(columna_version).desc_nulls_last(), F.col("_prioridad").asc(), F.col("_hash_registro").asc()],
-    ).cache()
-    control.registrar_conteo(entidad, "version_vieja_en_el_lote_descartada", filas_sin_duplicados - candidatos.count())
+    ganadoras, descartadas_por_regla = aplicar_reglas_propias_de_la_entidad(entidad, ganadoras)
+    if descartadas_por_regla is not None:
+        descartes.append(descartadas_por_regla)
 
-    candidatos = aplicar_reglas_propias_de_la_entidad(entidad, candidatos)
-
-    # 5. Comparar con lo que ya hay en silver y hacer el upsert
+    # 5. Comparar con lo que ya hay en silver: solo entra lo nuevo o lo más nuevo
     particionada = definicion.get("particionada", False)
     if particionada:
         # anio y mes al final, como columnas de partición
-        candidatos = candidatos.select(*[c for c in candidatos.columns if c not in ("anio", "mes")], "anio", "mes")
-    candidatos = candidatos.cache()
+        ganadoras = ganadoras.select(*[c for c in ganadoras.columns if c not in ("anio", "mes")], "anio", "mes")
+    ganadoras = ganadoras.cache()
     crear_tabla_iceberg_si_no_existe(
-        spark, nombre_tabla_silver(entidad), candidatos, f"{UBICACION_SILVER}/{entidad}", particionada
+        spark, nombre_tabla_silver(entidad), ganadoras, f"{UBICACION_SILVER}/{entidad}",
+        columnas_particion=["anio", "mes"] if particionada else [],
     )
-    registrar_como_quedan_frente_a_silver(entidad, candidatos, llave, columna_version)
-
-    condicion_misma_llave = " AND ".join(f"destino.{columna} = origen.{columna}" for columna in llave)
-    candidatos.createOrReplaceTempView("origen")
+    clasificadas = comparar_con_lo_que_ya_esta_en_silver(
+        ganadoras, leer_tabla_silver(entidad), llave_duplicidad, columna_version
+    ).cache()
+    for clase, filas in clasificadas.groupBy("_clase").count().collect():
+        if clase != MOTIVO_NO_ES_MAS_NUEVA_QUE_SILVER:
+            control.registrar_conteo(entidad, clase, filas)
+    descartes.append(
+        clasificadas.filter(F.col("_clase") == MOTIVO_NO_ES_MAS_NUEVA_QUE_SILVER).withColumnRenamed("_clase", "_motivo")
+    )
+    clasificadas.filter(F.col("_clase") != MOTIVO_NO_ES_MAS_NUEVA_QUE_SILVER).drop("_clase").createOrReplaceTempView(
+        "origen"
+    )
+    condicion_misma_llave = " AND ".join(f"destino.{columna} = origen.{columna}" for columna in llave_duplicidad)
     spark.sql(
         f"MERGE INTO {nombre_tabla_silver(entidad)} destino USING origen ON {condicion_misma_llave} "
         f"WHEN MATCHED AND origen.{columna_version} > destino.{columna_version} THEN UPDATE SET * "
         "WHEN NOT MATCHED THEN INSERT *"
+    )
+
+    # 6. Todo lo que no entró queda en la cuarentena, con su motivo
+    filas_cuarentena = [
+        preparar_filas_para_cuarentena(entidad, descartadas, llave_duplicidad, columnas_negocio, control.fecha_proceso)
+        for descartadas in descartes
+    ]
+    guardar_en_cuarentena(
+        spark, nombre_tabla_silver(TABLA_CUARENTENA), f"{UBICACION_SILVER}/{TABLA_CUARENTENA}",
+        reduce(DataFrame.unionByName, filas_cuarentena), control, entidad,
     )
     control.registrar_conteo(entidad, "filas_silver", leer_tabla_silver(entidad).count())
     spark.catalog.clearCache()

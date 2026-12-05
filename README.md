@@ -146,20 +146,55 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
   Roles en Neon dw: el dueño crea el esquema (`etl/sql/neon_dw_esquema.sql`), `ceiba_cargador` solo lee y escribe
   filas de gold, y `ceiba_api` solo lee gold. Cada uno tiene su secreto (`ceiba/neon-dw`, `ceiba/neon-dw-api`).
 
-### Reglas de calidad de silver
+### Duplicidad en silver: llave, criterio y cuarentena
+Silver no borra duplicados "a ojo": cada entidad declara con qué **llave de negocio** se valida la duplicidad
+(`llave_duplicidad` en `etl/glue_jobs/comun/entidades_silver.py`). Dos filas con la misma llave son duplicadas y
+solo una queda en silver.
+
+| Entidad | Llave de duplicidad | Versión que gana |
+|---|---|---|
+| factura | `cod_tienda, prefijo, numero` | `updated_at` más reciente. Así una factura anulada después (`E` → `A`) reemplaza a la emitida |
+| detalle_factura | `cod_tienda, prefijo, numero, linea` | la línea del lote de la versión ganadora de su factura |
+| pago_factura | `cod_tienda, prefijo, numero, secuencia` | igual que el detalle |
+| cliente | `tipo_documento, numero_documento` | `updated_at` más reciente |
+| tienda | `cod_tienda` | `updated_at` más reciente |
+| metas_venta | `cod_tienda, anio, mes` | el lote más nuevo |
+| festivos_colombia | `fecha, nombre` (el 30-jun-2025 caen dos festivos) | el lote más nuevo |
+| divipola_geografia | `cod_municipio_dane` | el lote más nuevo |
+| producto, marca, categoría, canal, medio de pago, zona | su código (`sku`, `cod_marca`...) | el lote más nuevo |
+| precio_producto | `sku, cod_zona, vigente_desde` | el lote más nuevo |
+| horario_tienda | `cod_tienda, dia_semana, vigente_desde` | el lote más nuevo |
+| caja | `cod_tienda, num_caja` | el lote más nuevo |
+
+Criterio cuando hay varias filas con la misma llave (`etl/glue_jobs/comun/deduplicacion.py`): gana la versión más
+nueva; si empatan, la que llegó primero (es un duplicado, no un cambio); si siguen empatadas, la de menor
+`_hash_registro`, para que el resultado no dependa del orden de lectura.
+
+**Ninguna fila se pierde:** la que no entra a silver queda en la cuarentena `ceiba_silver.registros_descartados`
+con la entidad, el motivo, la llave y el registro (ya tipado) en JSON, el lote y la fecha de ingesta:
+
+| Motivo | Cuándo |
+|---|---|
+| `llave_nula` | le falta una columna de la llave: no se puede validar su duplicidad |
+| `duplicado_exacto` | misma llave e idéntica a la ganadora en bronze (mismo `_hash_registro`) |
+| `duplicado_mismo_contenido` | misma llave y mismo contenido ya tipado, escrito distinto (`122920.0` vs `122920.00`, `-05` vs UTC) |
+| `version_anterior_misma_llave` | misma llave con otros datos y una versión más vieja |
+| `no_es_mas_nueva_que_silver` | silver ya tiene esa llave con una versión igual o más nueva |
+| `linea_sin_factura` | detalle o pago cuya factura no está en silver |
+| `linea_de_otra_version_de_la_factura` | detalle o pago de otro lote que el de la versión ganadora (lote_01 manda algunas anulaciones solo con el encabezado; ahí se conservan las líneas del dump) |
+| `meta_vacia` | celda vacía del Excel: esa tienda no tiene meta ese mes (no es una meta en cero) |
+| `meta_de_tienda_inexistente` | meta de una tienda que no existe (BOG025) |
+
+Por entidad, bronze = filas que entran o ya estaban en silver + descartadas (consulta en `docs/consultas_athena.sql`).
+
+### Otras reglas de calidad de silver
 | Caso | Regla |
 |---|---|
-| Duplicado exacto | Mismo `_hash_registro`: se queda una fila |
-| Duplicado con otro formato | Mismo registro escrito distinto (`122920.0` vs `122920.00`, fecha en `-05` vs UTC, o una factura del dump que reaparece en un lote). Se detecta con `_hash_contenido` después de tipar y se queda la versión que llegó primero |
-| Misma llave, versiones distintas | Gana el `updated_at` más reciente; si empatan se conserva la que llegó primero, porque es un duplicado y no un cambio. Así una factura anulada después (`E` → `A`) reemplaza a la emitida |
-| Maestros y catálogos sin `updated_at` | Gana el lote más nuevo |
-| Detalle y pagos | Siguen a su factura: toman las líneas del lote más reciente que las traiga, sin pasar del lote de la versión ganadora. lote_01 manda algunas anulaciones solo con el encabezado; ahí se conservan las líneas del dump. Sin factura en silver = huérfano, se descarta |
 | Fechas | Cada fuente trae un formato (`2025-06-08 21:36:53Z`, `2026-07-12 17:04:06-05`, `2026-08-19T16:34:26Z`): todas pasan a `timestamp` (instante en UTC). `anio` y `mes` se calculan en hora de Colombia |
 | Código DANE | Ceros a la izquierda hasta 5 dígitos (`5001` → `05001`); el departamento a 2. Pasa en DIVIPOLA, tiendas y clientes (209 clientes del dump, 6 de lote_01 y 4 de lote_02) |
 | Campos vacíos | La cadena vacía pasa a `NULL`. Factura sin cliente = consumidor final (`es_consumidor_final`); sin CUFE = contingencia (`en_contingencia`) |
 | Tiendas sin coordenadas | Se usan las del municipio en DIVIPOLA y se marca `coordenadas_imputadas` (6 tiendas, entre ellas LOR001) |
-| Metas | El Excel trae un mes por columna: pasa a una fila por tienda y mes. Se descartan las celdas vacías (`meta_vacia_descartada`, 115: esa tienda no tiene meta ese mes, no es una meta en cero) y las de tiendas que no existen (`meta_de_tienda_inexistente_descartada`, 1 de BOG025) |
-| Festivos | Llave `fecha + nombre`: el 30-jun-2025 caen dos festivos |
+| Metas | El Excel trae un mes por columna: pasa a una fila por tienda y mes |
 
 ### Conteos bronze → silver (corrida completa del 1-dic-2026, `ceiba_silver.control_calidad`)
 | Entidad | Bronze | Duplicado exacto | Duplicado con otro formato | Versión vieja | De otra versión de la factura | Silver |
