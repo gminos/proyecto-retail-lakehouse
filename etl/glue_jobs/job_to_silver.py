@@ -5,9 +5,11 @@ bronze (texto, un lote por partición) -> silver (tablas Iceberg tipadas, sin du
 
 Qué hace con cada entidad:
   1. Lee de bronze los lotes pedidos (--lotes) y pasa los nombres de columna a snake_case
-     (lote_02 llega en camelCase: codTienda -> cod_tienda). lote_02 trae el detalle y los pagos
-     anidados dentro de cada factura: se separan en filas.
-  2. Tipa (fechas, números, booleanos) y estandariza (código DANE a 5 dígitos, vacíos a NULL).
+     (lote_02 llega en camelCase: codTienda -> cod_tienda; lote_03 en mayúsculas: NRO_FACTURA) y a
+     los nombres de silver (lote_03: nro_factura -> numero, fecha + hora -> fecha_hora). lote_02 trae
+     el detalle y los pagos anidados dentro de cada factura: se separan en filas.
+  2. Tipa (fechas, números, booleanos) y estandariza (código DANE a 5 dígitos, vacíos a NULL,
+     coma decimal de lote_03, estado EMITIDA -> E, consumidor final 222222222222 -> sin cliente).
   3. Valida la duplicidad por la llave de negocio de la entidad (llave_duplicidad en
      comun/entidades_silver.py) y deja una fila por llave con un criterio declarado
      (comun/deduplicacion.py): la versión más nueva; si empatan, la que llegó primero.
@@ -42,10 +44,14 @@ Parámetros (Terraform deja los valores por defecto; Step Functions envía --lot
   --entidades              entidades a procesar o "todas"
   --catalogo_iceberg       nombre del catálogo Iceberg en Spark (glue_catalog)
   --base_silver            base del Glue Data Catalog de silver (ceiba_silver)
-  --zona_horaria           zona de las particiones anio/mes (America/Bogota)
-  --formato_fecha          patrón de Spark de las fechas sin hora (yyyy-MM-dd)
-  --formato_hora           patrón de Spark de la hora del horario de tiendas (HH:mm)
-  --formatos_marca_tiempo  patrones de Spark de las fechas con hora, separados por "|"; se prueban en orden
+  --zona_horaria                 zona de las particiones anio/mes y de las horas sin zona (America/Bogota)
+  --formatos_fecha              patrones de Spark de las fechas sin hora, separados por "|" (yyyy-MM-dd|dd/MM/yyyy)
+  --formato_hora                patrón de Spark con que se guarda la hora del horario de tiendas (HH:mm)
+  --formatos_marca_tiempo       patrones de las fechas con hora que traen su zona (2026-07-12 17:04:06-05),
+                                separados por "|"; se prueban en orden
+  --formatos_marca_tiempo_local patrones de las fechas con hora sin zona, en hora local (lote_03:
+                                01/09/2026 20:21:25), separados por "|"
+  --documento_consumidor_final  documento con que lote_03 marca la venta sin cliente (222222222222)
 """
 from datetime import UTC, datetime
 from functools import reduce
@@ -82,6 +88,7 @@ from comun.transformaciones_silver import (
     completar_tienda_con_datos_del_municipio,
     despivotar_metas_a_una_fila_por_mes,
     marcar_cliente_empresa_y_municipio_valido,
+    pasar_columnas_a_los_nombres_de_silver,
     separar_lineas_de_la_version_ganadora_de_su_factura,
     separar_lista_json_en_filas,
     separar_metas_validas_de_las_descartadas,
@@ -91,23 +98,28 @@ logger = configurar_logs_del_job("job_to_silver")
 
 parametros = leer_parametros_del_job([
     "bucket", "lotes", "entidades", "catalogo_iceberg", "base_silver",
-    "zona_horaria", "formato_fecha", "formato_hora", "formatos_marca_tiempo",
+    "zona_horaria", "formatos_fecha", "formato_hora", "formatos_marca_tiempo", "formatos_marca_tiempo_local",
+    "documento_consumidor_final",
 ])
 bucket = parametros["bucket"]
 lotes = separar_lista_por_comas(parametros["lotes"])
 CATALOGO = parametros["catalogo_iceberg"]
 BASE_SILVER = parametros["base_silver"]
 ZONA_HORARIA = parametros["zona_horaria"]
-FORMATO_FECHA = parametros["formato_fecha"]
+FORMATOS_FECHA = separar_lista_por_separador(parametros["formatos_fecha"], "|")
 FORMATO_HORA = parametros["formato_hora"]
 FORMATOS_MARCA_TIEMPO = separar_lista_por_separador(parametros["formatos_marca_tiempo"], "|")
+FORMATOS_MARCA_TIEMPO_LOCAL = separar_lista_por_separador(parametros["formatos_marca_tiempo_local"], "|")
 UBICACION_SILVER = f"s3://{bucket}/silver"
 
 spark_context, spark, job = iniciar_job_glue(
     parametros, crear_configuracion_spark_con_iceberg(CATALOGO, UBICACION_SILVER)
 )
 
-ENTIDADES = definir_entidades_silver(FORMATO_FECHA, FORMATOS_MARCA_TIEMPO, FORMATO_HORA)
+ENTIDADES = definir_entidades_silver(
+    FORMATOS_FECHA, FORMATOS_MARCA_TIEMPO, FORMATOS_MARCA_TIEMPO_LOCAL, ZONA_HORARIA, FORMATO_HORA,
+    parametros["documento_consumidor_final"],
+)
 control = ControlCalidad(lotes, datetime.now(UTC), logger)
 TABLA_CUARENTENA = "registros_descartados"
 MOTIVO_LLAVE_NULA = "llave_nula"
@@ -122,12 +134,13 @@ def leer_tabla_silver(entidad: str) -> DataFrame:
 
 
 def leer_lote_de_bronze(entidad: str, lote: str) -> DataFrame | None:
-    """Un lote de una entidad, con columnas en snake_case y su prioridad. None si el lote no la trae."""
+    """Un lote de una entidad, con los nombres de columna de silver y su prioridad. None si el lote no la trae."""
     try:
         datos = spark.read.parquet(f"s3://{bucket}/bronze/{entidad}/fuente=*/lote={lote}/")
     except AnalysisException:
         return None
-    return datos.toDF(*[pasar_nombre_a_snake_case(columna) for columna in datos.columns]).withColumn(
+    datos = datos.toDF(*[pasar_nombre_a_snake_case(columna) for columna in datos.columns])
+    return pasar_columnas_a_los_nombres_de_silver(datos, entidad).withColumn(
         "_prioridad", F.lit(calcular_prioridad_del_lote(lote))
     )
 

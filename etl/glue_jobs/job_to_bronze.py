@@ -11,11 +11,14 @@ landing (CSV o JSON Lines, tal cual) -> bronze (Parquet) agregando las columnas 
 No limpia ni deduplica: eso es responsabilidad de silver. Todo se conserva como texto.
 
 El formato se escoge por la extensión de los archivos de la partición de landing:
-  .csv    con encabezado, sin inferir tipos
+  .csv    con encabezado, sin inferir tipos. El separador (',' o ';') sale del encabezado y la
+          codificación (UTF-8 o Latin-1) del contenido: lote_03 llega en CSV regional (';' y Latin-1).
+          El archivo de landing no se toca; bronze lo guarda ya como texto UTF-8.
   .jsonl  sin inferir tipos (primitivesAsString). Las listas anidadas (detalle y pagos de
           lote_02/ventas.jsonl) se guardan como texto JSON con to_json, para que todas las columnas
           sean texto y _hash_registro funcione igual. Silver las separa en filas.
-Los nombres de columna no se cambian (codTienda sigue así en bronze; silver los pasa a snake_case).
+Los nombres de columna no se cambian (codTienda o NRO_FACTURA siguen así en bronze; silver los
+pasa a snake_case y a los nombres de silver).
 
 Bronze solo agrega: cada lote queda en su propia partición lote= y nunca se sobrescribe uno
 anterior. Si alguna entidad ya tiene ese lote, el job falla antes de escribir nada.
@@ -33,6 +36,11 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.types import ArrayType, MapType, StructType
 
+from comun.formato_csv import (
+    elegir_codificacion_por_contenido,
+    elegir_separador_por_encabezado,
+    extraer_encabezado,
+)
 from comun.glue import (
     configurar_logs_del_job,
     iniciar_job_glue,
@@ -40,7 +48,14 @@ from comun.glue import (
 )
 from comun.hash_registro import calcular_hash_sha256_de_columnas
 from comun.parametros import separar_lista_por_comas, validar_fecha_ingesta
-from comun.s3 import listar_extensiones_de_archivos, ruta_s3_tiene_archivos
+from comun.s3 import (
+    leer_archivo_por_bloques,
+    leer_primeros_bytes_de_archivo,
+    listar_claves_de_archivos,
+    listar_extensiones_de_archivos,
+    ruta_s3_tiene_archivos,
+    separar_bucket_y_prefijo,
+)
 
 logger = configurar_logs_del_job("job_to_bronze")
 
@@ -64,10 +79,30 @@ def identificar_formato_de_landing(ruta_s3: str) -> str:
     raise RuntimeError(f"{ruta_s3} tiene archivos de formatos distintos o no soportados: {sorted(extensiones)}")
 
 
+def identificar_separador_y_codificacion_de_csv(ruta_s3: str) -> tuple[str, str]:
+    """(separador, codificación) de los CSV de la partición. Si hay varios archivos, todos deben
+    estar escritos igual: Spark los lee juntos con las mismas opciones."""
+    bucket, _ = separar_bucket_y_prefijo(ruta_s3)
+    formatos_encontrados = {}
+    for clave in listar_claves_de_archivos(ruta_s3):
+        codificacion = elegir_codificacion_por_contenido(leer_archivo_por_bloques(bucket, clave))
+        encabezado = extraer_encabezado(leer_primeros_bytes_de_archivo(bucket, clave), codificacion)
+        formatos_encontrados[clave] = (elegir_separador_por_encabezado(encabezado), codificacion)
+    if len(set(formatos_encontrados.values())) > 1:
+        raise RuntimeError(f"{ruta_s3} tiene CSV escritos con formatos distintos: {formatos_encontrados}")
+    return next(iter(formatos_encontrados.values()))
+
+
 def leer_landing_como_texto(spark: SparkSession, ruta_origen: str, formato: str) -> DataFrame:
     """Lee la partición de landing sin inferir tipos: bronze guarda el dato crudo como texto."""
     if formato == "csv":
-        return spark.read.option("header", True).option("escape", '"').option("inferSchema", False).csv(ruta_origen)
+        separador, codificacion = identificar_separador_y_codificacion_de_csv(ruta_origen)
+        logger.info("%s: separador %r, codificación %s", ruta_origen, separador, codificacion)
+        return (
+            spark.read.option("header", True).option("escape", '"').option("inferSchema", False)
+            .option("sep", separador).option("encoding", codificacion)
+            .csv(ruta_origen)
+        )
     datos_json = spark.read.option("primitivesAsString", True).json(ruta_origen)
     # detalle y pagos llegan como listas anidadas: se guardan como texto JSON, conservando los null
     for campo in datos_json.schema.fields:

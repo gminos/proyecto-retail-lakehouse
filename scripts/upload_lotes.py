@@ -3,20 +3,23 @@ Sube los lotes incrementales del Drive a landing tal como llegan, sin convertirl
 
   lote_01 (julio, CSV)         facturas.csv, detalle_factura.csv, pagos_factura.csv, clientes.csv
   lote_02 (agosto, JSON Lines) ventas.jsonl (detalle y pagos anidados), clientes.jsonl
+  lote_03 (septiembre, CSV regional: ';', coma decimal, fechas dd/mm/aaaa, algunos en Latin-1)
+          VENTAS, DETALLE, PAGOS, CLIENTES y NOVEDADES_{TIENDAS,HORARIOS,CAJAS}_SEP2026.csv
+  lote_prueba_regional  lote_01 escrito como lote_03 (scripts/generar_lote_regional.py), para ensayar
 
 Destino: landing/<entidad>/fuente=<lote>/fecha_ingesta=YYYY-MM-DD/<archivo original>
 
 Las entidades usan los mismos nombres que las tablas de Neon (factura, detalle_factura, pago_factura,
 cliente) para que silver junte la carga full con los lotes. ventas.jsonl va a la entidad factura
-porque cada factura trae su detalle y sus pagos dentro.
+porque cada factura trae su detalle y sus pagos dentro. Las novedades de lote_03 van a tienda,
+horario_tienda y caja.
 
 Landing solo agrega: si alguna de las particiones ya existe, el script falla antes de subir nada.
 Para repetir una carga a propósito hay que borrar antes esa partición en S3.
 
 Uso:
-  uv run --no-project --with boto3 python scripts/upload_lotes.py                  # lote_01 y lote_02
-  uv run --no-project --with boto3 python scripts/upload_lotes.py --lotes lote_01
-  uv run --no-project --with boto3 python scripts/upload_lotes.py --simular        # solo muestra el plan
+  uv run --no-project --with boto3 python scripts/upload_lotes.py --lotes lote_01,lote_02
+  uv run --no-project --with boto3 python scripts/upload_lotes.py --lotes lote_03 --simular  # solo muestra el plan
 
 Variables de entorno: DRIVE_DIR (carpeta "drive" del docente), LAKEHOUSE_BUCKET (terraform output)
 y FECHA_INGESTA (opcional, por defecto la fecha de hoy en Colombia).
@@ -47,6 +50,21 @@ ARCHIVOS_POR_LOTE = {
         "ventas.jsonl": "factura",
         "clientes.jsonl": "cliente",
     },
+    "lote_03": {
+        "VENTAS_SEP2026.csv": "factura",
+        "DETALLE_SEP2026.csv": "detalle_factura",
+        "PAGOS_SEP2026.csv": "pago_factura",
+        "CLIENTES_SEP2026.csv": "cliente",
+        "NOVEDADES_TIENDAS_SEP2026.csv": "tienda",
+        "NOVEDADES_HORARIOS_SEP2026.csv": "horario_tienda",
+        "NOVEDADES_CAJAS_SEP2026.csv": "caja",
+    },
+    "lote_prueba_regional": {
+        "VENTAS_PRUEBA.csv": "factura",
+        "DETALLE_PRUEBA.csv": "detalle_factura",
+        "PAGOS_PRUEBA.csv": "pago_factura",
+        "CLIENTES_PRUEBA.csv": "cliente",
+    },
 }
 
 TIPOS_CONTENIDO = {".csv": "text/csv", ".jsonl": "application/x-ndjson"}
@@ -61,7 +79,7 @@ def contar_registros(ruta_archivo: Path) -> int:
 
 def main():
     argumentos = argparse.ArgumentParser(description="Sube los lotes del Drive a landing sin modificarlos")
-    argumentos.add_argument("--lotes", default=",".join(ARCHIVOS_POR_LOTE), help="lotes separados por coma")
+    argumentos.add_argument("--lotes", required=True, help=f"lotes separados por coma: {', '.join(ARCHIVOS_POR_LOTE)}")
     argumentos.add_argument("--simular", action="store_true", help="muestra qué se subiría, sin tocar S3")
     opciones = argumentos.parse_args()
 

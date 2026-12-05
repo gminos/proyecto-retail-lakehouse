@@ -18,10 +18,10 @@ Orquestación con Step Functions e infraestructura con Terraform.
 infra/            Terraform (módulos storage, security, catalog, etl, api, observability)
 etl/glue_jobs/    Jobs PySpark de Glue (job_extract_neon, job_to_bronze, job_to_silver, job_to_gold, job_gold_to_neon)
 etl/glue_jobs/comun/  Funciones compartidas por los jobs (limpieza, entidades de silver, modelo estrella, Neon...)
-etl/tests/        Pruebas con pytest de las funciones de comun/ que no necesitan Spark
+etl/tests/        Pruebas con pytest de comun/ (las de Spark se saltan si no hay PySpark)
 etl/sql/         Esquema de la estrella en Neon dw y rol de carga ceiba_cargador
 api/              Lambda de la API (GET /ventas/tienda-mes-canal) sobre Neon dw, ver api/README.md
-scripts/          Restore de Neon, conversión de catálogos .xlsx, carga full, datos de ejemplo del tablero
+scripts/          Restore de Neon, conversión de catálogos .xlsx, carga full, pipeline, lote de prueba regional, datos de ejemplo del tablero
 docs/             Consultas de validación en Athena y contrato de la API (openapi.yaml)
 web/              Tablero Next.js (desplegado en Vercel con Root Directory = web)
 ```
@@ -49,8 +49,8 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
    ```bash
    set -a; source .env; set +a
    export LAKEHOUSE_BUCKET=$(terraform -chdir=infra output -raw lakehouse_bucket)
-   uv run --no-project --with boto3 python scripts/upload_lotes.py --simular   # muestra qué subiría
-   uv run --no-project --with boto3 python scripts/upload_lotes.py             # lote_01 y lote_02
+   uv run --no-project --with boto3 python scripts/upload_lotes.py --lotes lote_01,lote_02 --simular   # muestra qué subiría
+   uv run --no-project --with boto3 python scripts/upload_lotes.py --lotes lote_01,lote_02
    ```
    Cada archivo queda en `landing/<entidad>/fuente=<lote>/fecha_ingesta=AAAA-MM-DD/<archivo original>`, con las
    entidades de Neon: `facturas.csv` → `factura`, `detalle_factura.csv` → `detalle_factura`,
@@ -134,7 +134,8 @@ Entrada de la ejecución (la arma el script; la fecha de ingesta se decide una s
   (SHA-256 de las columnas de negocio). Sin limpieza ni deduplicación. `job_to_bronze` escoge el lector por la extensión
   de los archivos de landing (`.csv` o `.jsonl`) y lee todo como texto. En `lote_02/ventas.jsonl`, `detalle` y `pagos`
   se guardan como texto JSON (`to_json`, conservando los `null`) y las columnas siguen en camelCase: silver las separa
-  en filas y las pasa a snake_case.
+  en filas y las pasa a snake_case. En los CSV, el separador (`,` o `;`) sale del encabezado y la codificación
+  (UTF-8 o Latin-1) del contenido, porque lote_03 llega en CSV regional.
 - **Conexión a Neon:** los jobs y el generador de datos de ejemplo usan el rol `ceiba_lector`, que solo puede
   hacer `SELECT` sobre el esquema `retail` (y además tiene `default_transaction_read_only = on`). Su conexión vive en
   Secrets Manager como JSON (`host`, `port`, `dbname`, `username`, `password`, `sslmode=require`) y se lee en
@@ -154,8 +155,8 @@ Entrada de la ejecución (la arma el script; la fecha de ingesta se decide una s
   `etl/glue_jobs/comun/`, separadas por tema, con nombres que dicen lo que hacen (`convertir_texto_a_fecha`,
   `completar_codigo_dane_con_ceros`, `construir_dim_tienda`...). Terraform empaqueta esa carpeta en `comun.zip` y se
   la pasa a cada job con `--extra-py-files`. Pruebas: `uv run --no-project --with pytest pytest etl/tests`.
-- **Nada quemado en los jobs:** bucket, bases del catálogo, esquemas de Neon, zona horaria y formatos de fecha
-  llegan como parámetros (`default_arguments` de Terraform). Lo que es propio de cada corrida (`--fecha_ingesta`,
+- **Nada quemado en los jobs:** bucket, bases del catálogo, esquemas de Neon, zona horaria, formatos de fecha y el
+  documento del consumidor final llegan como parámetros (`default_arguments` de Terraform). Lo que es propio de cada corrida (`--fecha_ingesta`,
   `--lote`, `--lotes`, `--fuente`) no tiene valor por defecto: lo envía Step Functions o `carga_full.sh`, y un job
   lanzado sin esos parámetros falla al inicio. Ningún job calcula "hoy" por su cuenta.
 - **Silver:** tablas Iceberg (formato v2) tipadas y con nombres en snake_case. Factura, detalle y pagos van
@@ -227,11 +228,31 @@ Por entidad, bronze = filas que entran o ya estaban en silver + descartadas (con
 ### Otras reglas de calidad de silver
 | Caso | Regla |
 |---|---|
-| Fechas | Cada fuente trae un formato (`2025-06-08 21:36:53Z`, `2026-07-12 17:04:06-05`, `2026-08-19T16:34:26Z`): todas pasan a `timestamp` (instante en UTC). `anio` y `mes` se calculan en hora de Colombia |
+| Fechas | Cada fuente trae un formato (`2025-06-08 21:36:53Z`, `2026-07-12 17:04:06-05`, `2026-08-19T16:34:26Z`, `01/09/2026 20:21:25`): todas pasan a `timestamp` (instante en UTC). Las que no traen zona (lote_03) se leen en hora de Colombia. `anio` y `mes` se calculan en hora de Colombia |
 | Código DANE | Ceros a la izquierda hasta 5 dígitos (`5001` → `05001`); el departamento a 2. Pasa en DIVIPOLA, tiendas y clientes (209 clientes del dump, 6 de lote_01 y 4 de lote_02) |
 | Campos vacíos | La cadena vacía pasa a `NULL`. Factura sin cliente = consumidor final (`es_consumidor_final`); sin CUFE = contingencia (`en_contingencia`) |
 | Tiendas sin coordenadas | Se usan las del municipio en DIVIPOLA y se marca `coordenadas_imputadas` (6 tiendas, entre ellas LOR001) |
 | Metas | El Excel trae un mes por columna: pasa a una fila por tienda y mes |
+| lote_03 (CSV regional) | Ver la sección siguiente |
+
+### Lote 3 en CSV regional
+lote_03 (septiembre) no llega como los anteriores. Landing lo guarda tal cual y bronze lo pasa a Parquet como texto;
+silver lo deja igual a las demás fuentes:
+
+| En lote_03 | En silver | Dónde |
+|---|---|---|
+| Separador `;`, clientes y tiendas en Latin-1 | Se detecta al leer; bronze queda en UTF-8 | `job_to_bronze`, `comun/formato_csv.py` |
+| Encabezados en mayúsculas y con otros nombres (`NRO_FACTURA`, `VR_TOTAL`, `FECHA_MODIFICACION`) | `numero`, `total`, `updated_at`... | `COLUMNAS_CON_OTRO_NOMBRE` en `comun/entidades_silver.py` |
+| Fecha y hora de la factura en dos columnas (`01/09/2026`, `20:16:55`) | `fecha_hora`, leída en hora de Colombia | `pasar_columnas_a_los_nombres_de_silver` |
+| Coma decimal (`1700,00`, cantidad `1,000`) y punto de miles (`1.234,50`) | `decimal` | `pasar_numero_regional_a_punto_decimal` |
+| Estado `EMITIDA` / `ANULADA` | `E` / `A` | `ESTADOS_FACTURA_ESCRITOS_COMPLETOS` |
+| Venta sin cliente como `CC 222222222222` (documento genérico de la DIAN) | Sin cliente (`NULL`), como en Neon y lote_01 | `--documento_consumidor_final` |
+| `NOVEDADES_TIENDAS`, `_HORARIOS`, `_CAJAS` | `tienda`, `horario_tienda`, `caja` (BOG025 abre, NEI002 cierra) | `scripts/upload_lotes.py` |
+
+Probado en local con los archivos reales (`etl/tests/test_formato_regional_spark.py` y una validación de los 7
+archivos): ningún valor queda sin convertir y las facturas emitidas cuadran con su detalle y sus pagos
+($5.838.385.514,53). Para ensayar el pipeline sin gastar el lote real, `scripts/generar_lote_regional.py` escribe
+lote_01 en el formato de lote_03 (`lote_prueba_regional`): tipado, queda idéntico a lote_01.
 
 ### Conteos bronze → silver (corrida completa del 1-dic-2026, `ceiba_silver.control_calidad`)
 | Entidad | Bronze | Duplicado exacto | Duplicado con otro formato | Versión vieja | De otra versión de la factura | Silver |
