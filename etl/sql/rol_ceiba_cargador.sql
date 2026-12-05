@@ -1,4 +1,4 @@
--- Rol ceiba_cargador en Neon dw, el que usa el job ceiba-gold-to-neon para cargar la estrella.
+-- Rol ceiba_cargador en Neon dw, el que usa el job de Glue job_gold_to_neon para cargar la estrella.
 -- Se corre con el rol dueño, después de neon_dw_esquema.sql. La clave llega como variable de psql
 -- (:'clave_cargador'), nunca escrita aquí. Correrlo de nuevo rota la clave y deja los permisos igual.
 --

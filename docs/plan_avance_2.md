@@ -11,13 +11,14 @@ Este documento da contexto. El trabajo concreto de cada persona está en los iss
 - Base transaccional restaurada en Neon (`retail-oltp`, 14 tablas, conteos iguales al LEEME).
 - Terraform en `infra/` (us-east-2) con los módulos storage, security, catalog, etl y observability.
 - Carga full a **landing** (CSV) y **bronze** (Parquet + columnas de control `_origen`, `_fuente`, `_lote`,
-  `_fecha_ingesta`, `_hash_registro`) con los jobs de Glue `ceiba-extract-neon` y `ceiba-to-bronze`.
+  `_fecha_ingesta`, `_hash_registro`) con los jobs de Glue `job_extract_neon` y `job_to_bronze`.
 - Tablero en https://ceiba-tablero.vercel.app con datos de ejemplo (`web/public/data/mock/`).
 
 Correcciones del docente ya aplicadas, que hay que respetar en todo lo nuevo:
 
 - usar `logging`, nunca `print`;
-- nombres de recursos de AWS con guiones (`ceiba-to-silver`) y archivos Python con guion bajo (`to_silver.py`);
+- los jobs de Glue empiezan por `job_` y se llaman igual en el repositorio y en AWS (`job_to_silver.py` → `job_to_silver`);
+  el resto de recursos de AWS van con guiones;
 - variables con nombres descriptivos (nada de `df`, `n`, `out`);
 - conexión a Neon con un rol de solo lectura y credenciales en Secrets Manager (JSON), nunca en el código ni en el tfstate;
 - **landing y bronze solo agregan**: nunca se sobrescribe una partición. El upsert (insertar o actualizar por llave)
@@ -47,7 +48,7 @@ el código DANE sin el cero inicial (5001); la tienda LOR001 no tiene coordenada
 
 - Un script, parecido a `scripts/upload_catalogos.py`, que suba los lotes **sin modificarlos** a
   `landing/<entidad>/fuente=lote_01/fecha_ingesta=AAAA-MM-DD/`.
-- Ajustar `etl/glue_jobs/to_bronze.py` para que también lea JSON Lines. En `ventas.jsonl`, los campos `detalle` y
+- Ajustar `etl/glue_jobs/job_to_bronze.py` para que también lea JSON Lines. En `ventas.jsonl`, los campos `detalle` y
   `pagos` se guardan como texto JSON (`to_json`), así `_hash_registro` sigue funcionando. Silver los separa en filas.
 - Bronze sigue sin limpiar ni deduplicar.
 
@@ -99,7 +100,7 @@ el código DANE sin el cero inicial (5001); la tienda LOR001 no tiene coordenada
 ### Paso 5 · Terraform
 
 - `catalog`: catalogar silver y gold.
-- `etl`: jobs nuevos `ceiba-to-silver` y `ceiba-to-gold` (Glue 5.0, G.1X, **2 workers**).
+- `etl`: jobs nuevos `job_to_silver` y `job_to_gold` (Glue 5.0, G.1X, **2 workers**).
 - Módulo nuevo `api`: Lambda, API Gateway, permisos y secreto de Neon dw.
 
 ### Después de la entrega

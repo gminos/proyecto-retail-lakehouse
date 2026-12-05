@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Crea (o rota) el rol de solo lectura ceiba_lector en el Neon OLTP y guarda su conexión
-# en Secrets Manager como JSON. Es la conexión que usan el job ceiba-extract-neon y generar_mock.py.
+# en Secrets Manager como JSON. Es la conexión que usan el job de Glue job_extract_neon y generar_mock.py.
 #
 #   - La clave se genera aquí, no se escribe en disco ni en la línea de comandos y no pasa
 #     por Terraform (así no queda en terraform.tfstate).

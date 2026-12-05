@@ -8,11 +8,11 @@ variable "entidades_neon" { type = list(string) }
 variable "entidades_catalogo" { type = list(string) }
 
 locals {
-  # Las llaves son los nombres de los archivos .py (snake_case, convención de Python).
-  # En AWS el job se llama con guiones (convención de nombres de recursos): ceiba-extract-neon.
+  # Las llaves son los nombres de los archivos .py y también el nombre del job en AWS, sin cambios:
+  # etl/glue_jobs/job_extract_neon.py -> job de Glue job_extract_neon (corrección del docente).
   scripts_dir = "${path.root}/../etl/glue_jobs"
   jobs = {
-    extract_neon = {
+    job_extract_neon = {
       descripcion = "Extrae las tablas del Neon OLTP a landing (CSV, carga full)"
       args = {
         "--secret_name"   = var.neon_secret_name
@@ -20,7 +20,7 @@ locals {
         "--fecha_ingesta" = "auto"
       }
     }
-    to_bronze = {
+    job_to_bronze = {
       descripcion = "landing -> bronze: Parquet + columnas de control"
       args = {
         "--fuente"        = "neon"
@@ -29,7 +29,7 @@ locals {
         "--lote"          = "full_inicial"
       }
     }
-    to_silver = {
+    job_to_silver = {
       descripcion = "bronze -> silver: tablas Iceberg tipadas, deduplicadas y con upsert (MERGE INTO)"
       args = {
         "--datalake-formats" = "iceberg"
@@ -37,13 +37,13 @@ locals {
         "--entidades"        = "todas"
       }
     }
-    to_gold = {
+    job_to_gold = {
       descripcion = "silver -> gold: modelo estrella en Iceberg (hechos por anio/mes, dimensiones con llaves hash)"
       args = {
         "--datalake-formats" = "iceberg"
       }
     }
-    gold_to_neon = {
+    job_gold_to_neon = {
       descripcion = "gold -> Neon dw: upsert (INSERT ... ON CONFLICT) un mes a la vez"
       args = {
         "--datalake-formats" = "iceberg"
@@ -63,7 +63,7 @@ resource "aws_s3_object" "script" {
 
 resource "aws_glue_job" "this" {
   for_each          = local.jobs
-  name              = "${var.project}-${replace(each.key, "_", "-")}"
+  name              = each.key
   description       = each.value.descripcion
   role_arn          = var.glue_role_arn
   glue_version      = "5.0"

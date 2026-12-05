@@ -1,5 +1,5 @@
 """
-to_bronze · Glue 5.0 (PySpark)
+job_to_bronze · Glue 5.0 (PySpark)
 
 landing (CSV o JSON Lines, tal cual) -> bronze (Parquet) agregando las columnas de control obligatorias:
   _origen         neon | archivo
@@ -43,7 +43,7 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     stream=sys.stdout,
 )
-logger = logging.getLogger("ceiba.to_bronze")
+logger = logging.getLogger("ceiba.job_to_bronze")
 
 # Formatos y zona horaria en variables, no sueltos donde se usan
 ZONA_HORARIA = "America/Bogota"

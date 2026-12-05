@@ -1,5 +1,5 @@
 """
-extract_neon · Glue 5.0 (PySpark)
+job_extract_neon · Glue 5.0 (PySpark)
 
 Carga FULL del Neon OLTP (esquema retail) a la capa landing, tal cual llega, en CSV:
   s3://<bucket>/landing/<tabla>/fuente=neon/fecha_ingesta=YYYY-MM-DD/part-*.csv
@@ -33,7 +33,7 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     stream=sys.stdout,
 )
-logger = logging.getLogger("ceiba.extract_neon")
+logger = logging.getLogger("ceiba.job_extract_neon")
 
 # Formatos y zona horaria en variables, no sueltos donde se usan
 ZONA_HORARIA = "America/Bogota"

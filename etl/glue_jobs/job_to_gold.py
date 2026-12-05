@@ -1,5 +1,5 @@
 """
-to_gold · Glue 5.0 (PySpark + Iceberg)
+job_to_gold · Glue 5.0 (PySpark + Iceberg)
 
 silver (tablas Iceberg tipadas y sin duplicados) -> gold (modelo estrella en Iceberg, ceiba_gold).
 
@@ -49,7 +49,7 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     stream=sys.stdout,
 )
-logger = logging.getLogger("ceiba.to_gold")
+logger = logging.getLogger("ceiba.job_to_gold")
 
 parametros = getResolvedOptions(sys.argv, ["JOB_NAME", "bucket"])
 bucket = parametros["bucket"]

@@ -8,8 +8,8 @@ set -a; source .env; set +a
 TF="terraform -chdir=infra"
 BUCKET=$($TF output -raw lakehouse_bucket)
 P=$($TF output -json glue_jobs)
-JOB_EXTRACT=$(jq -r .extract_neon <<<"$P")
-JOB_BRONZE=$(jq -r .to_bronze <<<"$P")
+JOB_EXTRACT=$(jq -r .job_extract_neon <<<"$P")
+JOB_BRONZE=$(jq -r .job_to_bronze <<<"$P")
 CRAWLERS=$($TF output -json crawlers)
 FECHA=${FECHA_INGESTA:-$(TZ=America/Bogota date +%F)}
 CATALOGOS="divipola_geografia,festivos_colombia,metas_venta"

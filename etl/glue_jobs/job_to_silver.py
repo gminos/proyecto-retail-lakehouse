@@ -1,5 +1,5 @@
 """
-to_silver · Glue 5.0 (PySpark + Iceberg)
+job_to_silver · Glue 5.0 (PySpark + Iceberg)
 
 bronze (texto, un lote por partición) -> silver (tablas Iceberg tipadas, sin duplicados).
 
@@ -56,7 +56,7 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     stream=sys.stdout,
 )
-logger = logging.getLogger("ceiba.to_silver")
+logger = logging.getLogger("ceiba.job_to_silver")
 
 parametros = getResolvedOptions(sys.argv, ["JOB_NAME", "bucket", "lotes", "entidades"])
 bucket = parametros["bucket"]

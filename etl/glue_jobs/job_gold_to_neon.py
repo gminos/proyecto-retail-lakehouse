@@ -1,5 +1,5 @@
 """
-gold_to_neon · Glue 5.0 (PySpark + Iceberg)
+job_gold_to_neon · Glue 5.0 (PySpark + Iceberg)
 
 ceiba_gold (S3) -> Neon dw (segundo proyecto de Neon, esquema gold), con upsert.
 
@@ -42,7 +42,7 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     stream=sys.stdout,
 )
-logger = logging.getLogger("ceiba.gold_to_neon")
+logger = logging.getLogger("ceiba.job_gold_to_neon")
 
 parametros = getResolvedOptions(sys.argv, ["JOB_NAME", "bucket", "secret_name"])
 

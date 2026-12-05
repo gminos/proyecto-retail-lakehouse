@@ -2,7 +2,7 @@
 # Prepara Neon dw (segundo proyecto de Neon) para la carga de gold:
 #   1. crea el esquema de la estrella (etl/sql/neon_dw_esquema.sql) con el rol dueño;
 #   2. crea (o rota) el rol ceiba_cargador (etl/sql/rol_ceiba_cargador.sql);
-#   3. guarda la conexión de ceiba_cargador en Secrets Manager como JSON (la usa ceiba-gold-to-neon).
+#   3. guarda la conexión de ceiba_cargador en Secrets Manager como JSON (la usa job_gold_to_neon).
 #
 #   - La clave se genera aquí, no se escribe en disco ni en la línea de comandos y no pasa
 #     por Terraform (así no queda en terraform.tfstate).
