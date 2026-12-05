@@ -4,7 +4,7 @@ Consultas de la API sobre la estrella de Neon dw (esquema gold).
 Cada consulta devuelve las mismas columnas que el archivo de ejemplo del tablero que reemplaza
 (web/public/data/mock/), para que el front solo cambie la URL.
 
-Esquema: etl/sql/neon_dw_esquema.sql (lo carga el job ceiba-gold-to-neon). Esta consulta usa
+Esquema: etl/sql/neon_dw_esquema.sql (lo carga el job de Glue job_gold_to_neon). Esta consulta usa
   gold.fact_venta_linea  una fila por línea de factura emitida
   gold.dim_tienda, gold.dim_fecha, gold.dim_canal
 api/sql/esquema_provisional.sql es un subconjunto compatible, solo para las pruebas locales.

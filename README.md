@@ -16,7 +16,7 @@ Orquestación con Step Functions e infraestructura con Terraform.
 ## Estructura
 ```
 infra/            Terraform (módulos storage, security, catalog, etl, api, observability)
-etl/glue_jobs/    Jobs PySpark de Glue (extract_neon, to_bronze, to_silver, to_gold, gold_to_neon)
+etl/glue_jobs/    Jobs PySpark de Glue (job_extract_neon, job_to_bronze, job_to_silver, job_to_gold, job_gold_to_neon)
 etl/sql/         Esquema de la estrella en Neon dw y rol de carga ceiba_cargador
 api/              Lambda de la API (GET /ventas/tienda-mes-canal) sobre Neon dw, ver api/README.md
 scripts/          Restore de Neon, conversión de catálogos .xlsx, carga full, datos de ejemplo del tablero
@@ -34,13 +34,13 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
    ```
 4. Rol de solo lectura y secreto: `./scripts/configurar_lector_neon.sh` (crea `ceiba_lector` en Neon y guarda su
    conexión en el secreto `ceiba/neon-oltp`; correrlo de nuevo rota la clave).
-5. Carga full con Glue en AWS: `./scripts/carga_full.sh` (catálogos → `ceiba-extract-neon` → `ceiba-to-bronze` → crawlers).
+5. Carga full con Glue en AWS: `./scripts/carga_full.sh` (catálogos → `job_extract_neon` → `job_to_bronze` → crawlers).
    Para desarrollar sin gastar corridas de AWS, los mismos jobs corren en local con la imagen Docker oficial
    de Glue 5.0 (`public.ecr.aws/glue/aws-glue-libs:5`), leyendo de Neon y escribiendo directo en S3:
    ```bash
-   scripts/glue_local.sh extract_neon
-   scripts/glue_local.sh to_bronze
-   scripts/glue_local.sh to_bronze --fuente drive --entidades divipola_geografia,festivos_colombia,metas_venta --lote catalogos_inicial
+   scripts/glue_local.sh job_extract_neon
+   scripts/glue_local.sh job_to_bronze
+   scripts/glue_local.sh job_to_bronze --fuente drive --entidades divipola_geografia,festivos_colombia,metas_venta --lote catalogos_inicial
    ```
    Los catálogos se suben antes con `scripts/upload_catalogos.py`.
 6. Lotes incrementales a landing, tal como llegan (sin convertirlos ni corregirlos):
@@ -56,21 +56,21 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
    (el detalle y los pagos vienen anidados en cada factura). Igual que los catálogos, landing solo agrega: si una
    partición ya existe, el script falla sin subir nada. Con `--lotes lote_01` se sube un solo lote; `FECHA_INGESTA`
    cambia la fecha de la partición. Los lotes no se versionan en Git.
-7. Silver (job `ceiba-to-silver`): tipa, estandariza, deduplica y hace upsert con Iceberg `MERGE INTO`.
+7. Silver (job `job_to_silver`): tipa, estandariza, deduplica y hace upsert con Iceberg `MERGE INTO`.
    Por defecto procesa `full_inicial,catalogos_inicial,lote_01,lote_02`; para un lote nuevo basta con pasarlo solo:
    ```bash
-   aws glue start-job-run --job-name ceiba-to-silver                                      # todo
-   aws glue start-job-run --job-name ceiba-to-silver --arguments '{"--lotes":"lote_03"}'  # solo un lote nuevo
+   aws glue start-job-run --job-name job_to_silver                                       # todo
+   aws glue start-job-run --job-name job_to_silver --arguments '{"--lotes":"lote_03"}'   # solo un lote nuevo
    ```
    Volver a correrlo con los mismos lotes no cambia nada. Las tablas Iceberg se registran solas en `ceiba_silver`
    (no hace falta crawler) y cada corrida deja sus conteos en `ceiba_silver.control_calidad`.
 8. Gold y Neon dw (segundo proyecto de Neon, `NEON_DW_URL` en `.env`):
    ```bash
-   ./scripts/configurar_neon_dw.sh                   # una vez: esquema gold, rol ceiba_cargador y secreto ceiba/neon-dw
-   aws glue start-job-run --job-name ceiba-to-gold      # silver -> estrella en ceiba_gold (S3, Iceberg)
-   aws glue start-job-run --job-name ceiba-gold-to-neon # ceiba_gold -> Neon dw con INSERT ... ON CONFLICT
+   ./scripts/configurar_neon_dw.sh                    # una vez: esquema gold, rol ceiba_cargador y secreto ceiba/neon-dw
+   aws glue start-job-run --job-name job_to_gold      # silver -> estrella en ceiba_gold (S3, Iceberg)
+   aws glue start-job-run --job-name job_gold_to_neon # ceiba_gold -> Neon dw con INSERT ... ON CONFLICT
    ```
-   `ceiba-to-gold` falla si la venta o el número de facturas no cuadran con silver; `ceiba-gold-to-neon` falla si
+   `job_to_gold` falla si la venta o el número de facturas no cuadran con silver; `job_gold_to_neon` falla si
    una tabla de Neon no queda con las mismas filas que gold.
 9. Validar en Athena: `docs/consultas_athena.sql`
 10. API sobre Neon dw: rol de solo lectura `ceiba_api` y su secreto con `./scripts/configurar_api_neon_dw.sh`.
@@ -92,7 +92,7 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
 - **Landing:** guarda el dato tal cual llega (CSV). Los `.xlsx` se convierten a CSV porque Glue no lee Excel;
   el original se conserva en `landing/_originales/`.
 - **Bronze:** Parquet con las columnas de control `_origen`, `_fuente`, `_lote`, `_fecha_ingesta` y `_hash_registro`
-  (SHA-256 de las columnas de negocio). Sin limpieza ni deduplicación. `to_bronze` escoge el lector por la extensión
+  (SHA-256 de las columnas de negocio). Sin limpieza ni deduplicación. `job_to_bronze` escoge el lector por la extensión
   de los archivos de landing (`.csv` o `.jsonl`) y lee todo como texto. En `lote_02/ventas.jsonl`, `detalle` y `pagos`
   se guardan como texto JSON (`to_json`, conservando los `null`) y las columnas siguen en camelCase: silver las separa
   en filas y las pasa a snake_case.
@@ -101,11 +101,11 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
   Secrets Manager como JSON (`host`, `port`, `dbname`, `username`, `password`, `sslmode=require`) y se lee en
   ejecución. Terraform crea el secreto vacío y el valor lo carga `configurar_lector_neon.sh`, así la clave no queda
   en `terraform.tfstate`. La cadena con el rol dueño solo está en el `.env` local, para el restore y para crear el rol.
-- **Nombres:** los recursos de AWS van con guiones, como es la convención de AWS (`ceiba-extract-neon`,
-  `ceiba-to-bronze`, `ceiba/neon-oltp`). Los archivos del repositorio siguen la convención de Python con guion bajo
-  (`extract_neon.py`). Las bases y tablas del Glue Data Catalog y el rol de Postgres también van con guion bajo
-  (`ceiba_bronze`, `detalle_factura`, `ceiba_lector`) porque Athena y Postgres obligan a poner entre comillas los
-  identificadores con guion.
+- **Nombres:** cada job de Glue empieza por `job_` y se llama igual en el repositorio y en AWS: el archivo
+  `etl/glue_jobs/job_to_bronze.py` es el job `job_to_bronze`. El resto de recursos de AWS van con guiones, como es la
+  convención de AWS (`ceiba-glue-etl-role`, `ceiba/neon-oltp`). Las bases y tablas del Glue Data Catalog y el rol
+  de Postgres también van con guion bajo (`ceiba_bronze`, `detalle_factura`, `ceiba_lector`) porque Athena y
+  Postgres obligan a poner entre comillas los identificadores con guion.
 - **Landing y bronze solo agregan, nunca sobrescriben:** cada ingesta queda en su partición (`fecha_ingesta=` en
   landing, `lote=` en bronze). Si esa partición ya existe, los jobs y `upload_catalogos.py` fallan antes de escribir
   nada, con un mensaje claro. Para repetir una carga a propósito hay que borrar antes la partición en S3. El upsert
@@ -189,7 +189,7 @@ y de sus pagos. De las 641.718 facturas emitidas del dump, 198 llegaron anuladas
 
 Cuadre: venta total de gold = venta de las facturas emitidas en silver = suma de los pagos = $109.992.260.304,71.
 Ningún hecho sin dimensión. Las llaves de Spark coinciden con las de Python (`int.from_bytes(sha256[:8])`).
-Volver a correr `ceiba-gold-to-neon` no escribe ni borra nada. Neon dw ocupa 583 MB, casi todo `fact_venta_linea`.
+Volver a correr `job_gold_to_neon` no escribe ni borra nada. Neon dw ocupa 583 MB, casi todo `fact_venta_linea`.
 
 ## Estado (Avance 1)
 - [x] Base restaurada en Neon (623 MB, conteos idénticos al LEEME del docente)

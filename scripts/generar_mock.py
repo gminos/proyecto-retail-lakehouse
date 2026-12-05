@@ -13,7 +13,7 @@ Reglas:
   - Códigos DANE a 5 dígitos con cero inicial (DIVIPOLA los trae como número).
 
 Conexión: rol de solo lectura ceiba_lector, leído de Secrets Manager (el mismo secreto del job
-ceiba-extract-neon; ver scripts/configurar_lector_neon.sh). DRIVE_DIR sale del .env.
+job_extract_neon; ver scripts/configurar_lector_neon.sh). DRIVE_DIR sale del .env.
 
 Uso:
   set -a; source .env; set +a

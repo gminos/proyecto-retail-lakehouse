@@ -39,7 +39,7 @@ UNION ALL SELECT 'cliente', fuente, count(*) FROM ceiba_bronze.cliente WHERE fue
 -- Esperado: detalle_factura 151.280 · pago_factura 41.952 · cliente lote_01 2.628 y lote_02 2.622
 
 -- Avance 2 · silver (tablas Iceberg)
--- Conteos por regla de la última corrida de to_silver: bronze - descartadas = silver
+-- Conteos por regla de la última corrida de job_to_silver: bronze - descartadas = silver
 SELECT entidad, regla, filas
 FROM ceiba_silver.control_calidad
 WHERE fecha_proceso = (SELECT max(fecha_proceso) FROM ceiba_silver.control_calidad)

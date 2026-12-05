@@ -1,7 +1,7 @@
 -- Esquema definitivo de la estrella en Neon dw (segundo proyecto de Neon). Lo crea el rol dueño
--- con scripts/configurar_neon_dw.sh; el job ceiba-gold-to-neon solo inserta, actualiza y borra filas.
+-- con scripts/configurar_neon_dw.sh; el job de Glue job_gold_to_neon solo inserta, actualiza y borra filas.
 --
--- Mismas tablas y columnas que ceiba_gold en S3 (etl/glue_jobs/to_gold.py), sin anio/mes en los
+-- Mismas tablas y columnas que ceiba_gold en S3 (etl/glue_jobs/job_to_gold.py), sin anio/mes en los
 -- hechos: en S3 son la partición y aquí salen de fecha_key. Compatible con lo que consulta la API
 -- (api/consultas.py): fact_venta_linea, dim_tienda, dim_fecha y dim_canal.
 --
