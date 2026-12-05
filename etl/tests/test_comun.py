@@ -2,6 +2,13 @@
 
 uv run --no-project --with pytest pytest etl/tests
 """
+from comun.formato_csv import (
+    CODIFICACION_LATIN1,
+    CODIFICACION_UTF8,
+    elegir_codificacion_por_contenido,
+    elegir_separador_por_encabezado,
+    extraer_encabezado,
+)
 from comun.nombres_columnas import (
     calcular_prioridad_del_lote,
     pasar_nombre_a_camel_case,
@@ -24,6 +31,32 @@ def test_snake_case_de_lote_02():
     assert pasar_nombre_a_snake_case("codTienda") == "cod_tienda"
     assert pasar_nombre_a_snake_case("clienteNumDoc") == "cliente_num_doc"
     assert pasar_nombre_a_snake_case("cod_tienda") == "cod_tienda"
+
+
+def test_snake_case_de_lote_03_en_mayusculas():
+    assert pasar_nombre_a_snake_case("NRO_FACTURA") == "nro_factura"
+    assert pasar_nombre_a_snake_case("ES_24H") == "es_24h"
+    assert pasar_nombre_a_snake_case("AREA_VENTA_M2") == "area_venta_m2"
+
+
+def test_separador_del_csv_por_encabezado():
+    assert elegir_separador_por_encabezado("cod_tienda,prefijo,numero") == ","
+    assert elegir_separador_por_encabezado("TIENDA;PREFIJO;NRO_FACTURA") == ";"
+    # una coma dentro de un nombre no confunde: gana el que más se repite
+    assert elegir_separador_por_encabezado("A;B;C,D;E") == ";"
+
+
+def test_codificacion_del_csv_por_contenido():
+    texto = "NOMBRE;APELLIDOS\nYuliana;Suárez Díaz\n"
+    assert elegir_codificacion_por_contenido([texto.encode("utf-8")]) == CODIFICACION_UTF8
+    assert elegir_codificacion_por_contenido([texto.encode("latin-1")]) == CODIFICACION_LATIN1
+    # una tilde partida entre dos bloques sigue siendo UTF-8 válido
+    en_utf8 = "Suárez".encode()
+    assert elegir_codificacion_por_contenido([en_utf8[:3], en_utf8[3:]]) == CODIFICACION_UTF8
+
+
+def test_encabezado_sin_bom_ni_fin_de_linea():
+    assert extraer_encabezado("\ufeffA;B\r\n1;2".encode(), CODIFICACION_UTF8) == "A;B"
 
 
 def test_camel_case_ida_y_vuelta():

@@ -1,6 +1,7 @@
 """
-Reglas de silver propias de algunas entidades: separar los anidados de lote_02, pasar las metas a
-una fila por mes y los cruces con DIVIPOLA, tienda y factura.
+Reglas de silver propias de algunas entidades: pasar lote_03 a los nombres de columna de las demás
+fuentes, separar los anidados de lote_02, pasar las metas a una fila por mes y los cruces con
+DIVIPOLA, tienda y factura.
 
 Las funciones reciben y devuelven DataFrames. Las que quitan filas devuelven también las descartadas,
 con la columna _motivo, para guardarlas en la cuarentena.
@@ -12,7 +13,7 @@ from pyspark.sql import functions as F
 from pyspark.sql import types as T
 
 from comun.calidad import ControlCalidad
-from comun.entidades_silver import LLAVE_FACTURA
+from comun.entidades_silver import COLUMNAS_CON_OTRO_NOMBRE, LLAVE_FACTURA
 from comun.fechas import convertir_utc_a_hora_local
 from comun.hash_registro import calcular_hash_sha256_de_columnas
 from comun.nombres_columnas import pasar_nombre_a_camel_case, pasar_nombre_a_snake_case
@@ -30,6 +31,20 @@ PATRON_COLUMNA_MES = r"[a-z]{3}_\d{2}"
 NUMERO_DE_MES_ABREVIADO = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6,
                            "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12}
 
+
+
+def pasar_columnas_a_los_nombres_de_silver(datos: DataFrame, entidad: str) -> DataFrame:
+    """lote_03 (CSV regional) nombra distinto algunas columnas (NRO_FACTURA, VR_TOTAL) y trae la
+    fecha y la hora de la factura en dos columnas. Las deja como en las demás fuentes:
+      nro_factura -> numero, vr_total -> total ... (COLUMNAS_CON_OTRO_NOMBRE)
+      fecha '01/09/2026' + hora '20:16:55' -> fecha_hora '01/09/2026 20:16:55'
+    Las fuentes que ya usan los nombres de silver no cambian."""
+    for nombre_lote, nombre_silver in COLUMNAS_CON_OTRO_NOMBRE.get(entidad, {}).items():
+        if nombre_lote in datos.columns and nombre_silver not in datos.columns:
+            datos = datos.withColumnRenamed(nombre_lote, nombre_silver)
+    if entidad == "factura" and {"fecha", "hora"} <= set(datos.columns) and "fecha_hora" not in datos.columns:
+        datos = datos.withColumn("fecha_hora", F.concat_ws(" ", F.trim("fecha"), F.trim("hora"))).drop("fecha", "hora")
+    return datos
 
 def separar_lista_json_en_filas(facturas_bronze: DataFrame, campo_json: str, columnas_bronze: list[str]) -> DataFrame:
     """lote_02: cada factura trae su detalle o sus pagos como texto JSON. Se pasa a una fila por elemento,

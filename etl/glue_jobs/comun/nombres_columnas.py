@@ -3,7 +3,10 @@ import re
 
 
 def pasar_nombre_a_snake_case(nombre: str) -> str:
-    """codTienda -> cod_tienda. Los nombres que ya están en snake_case no cambian."""
+    """codTienda -> cod_tienda. Los que ya están en snake_case no cambian, y los que vienen todo en
+    mayúsculas (lote_03: NRO_FACTURA, ES_24H) solo pasan a minúsculas: nro_factura, es_24h."""
+    if nombre.isupper():
+        return nombre.lower()
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", nombre).lower()
 
 

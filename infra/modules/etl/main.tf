@@ -37,21 +37,36 @@ variable "esquema_paso_neon_dw" {
 variable "formatos_silver" {
   description = "Patrones de Spark con que silver lee las fechas de bronze"
   type = object({
-    fecha         = string
-    hora          = string
-    marcas_tiempo = list(string)
+    fechas              = list(string)
+    hora                = string
+    marcas_tiempo       = list(string)
+    marcas_tiempo_local = list(string)
   })
   default = {
-    fecha = "yyyy-MM-dd"
-    hora  = "HH:mm"
-    # neon 2025-06-08 21:36:53Z · lote_01 2026-07-12 17:04:06-05 · lote_02 2026-08-19T16:34:26Z
+    # 2026-09-05 · en CSV regional 05/09/2026
+    fechas = ["yyyy-MM-dd", "dd/MM/yyyy"]
+    # cómo se guarda en silver la hora del horario de tiendas
+    hora = "HH:mm"
+    # Traen su zona. neon 2025-06-08 21:36:53Z · lote_01 2026-07-12 17:04:06-05 · lote_02 2026-08-19T16:34:26Z
     marcas_tiempo = [
       "yyyy-MM-dd HH:mm:ssX",
       "yyyy-MM-dd'T'HH:mm:ssX",
       "yyyy-MM-dd HH:mm:ss.SSSX",
       "yyyy-MM-dd'T'HH:mm:ss.SSSX",
     ]
+    # Sin zona: hora local (zona_horaria). lote_03 01/09/2026 20:21:25 · hora del horario 07:00:00
+    marcas_tiempo_local = [
+      "dd/MM/yyyy HH:mm:ss",
+      "dd/MM/yyyy HH:mm",
+      "HH:mm:ss",
+    ]
   }
+}
+
+variable "documento_consumidor_final" {
+  description = "Documento genérico de la DIAN con que lote_03 marca la venta sin cliente; silver lo deja vacío"
+  type        = string
+  default     = "222222222222"
 }
 
 locals {
@@ -78,14 +93,16 @@ locals {
     job_to_silver = {
       descripcion = "bronze -> silver: tablas Iceberg tipadas, deduplicadas y con upsert (MERGE INTO)"
       args = {
-        "--datalake-formats"      = "iceberg"
-        "--entidades"             = "todas"
-        "--catalogo_iceberg"      = var.catalogo_iceberg
-        "--base_silver"           = var.base_silver
-        "--zona_horaria"          = var.zona_horaria
-        "--formato_fecha"         = var.formatos_silver.fecha
-        "--formato_hora"          = var.formatos_silver.hora
-        "--formatos_marca_tiempo" = join("|", var.formatos_silver.marcas_tiempo)
+        "--datalake-formats"            = "iceberg"
+        "--entidades"                   = "todas"
+        "--catalogo_iceberg"            = var.catalogo_iceberg
+        "--base_silver"                 = var.base_silver
+        "--zona_horaria"                = var.zona_horaria
+        "--formatos_fecha"              = join("|", var.formatos_silver.fechas)
+        "--formato_hora"                = var.formatos_silver.hora
+        "--formatos_marca_tiempo"       = join("|", var.formatos_silver.marcas_tiempo)
+        "--formatos_marca_tiempo_local" = join("|", var.formatos_silver.marcas_tiempo_local)
+        "--documento_consumidor_final"  = var.documento_consumidor_final
       }
     }
     job_to_gold = {
