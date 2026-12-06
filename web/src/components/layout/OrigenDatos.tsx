@@ -6,7 +6,7 @@ import { useDatos } from "@/lib/datos/useDatos";
 import { usePeriodo } from "@/lib/datos/usePeriodo";
 
 /**
- * De dónde salen las ventas (API o datos de ejemplo) y hasta qué mes llegan. Mientras la API
+ * De dónde salen los datos (API o datos de ejemplo) y hasta qué mes llegan las ventas. Mientras la API
  * responde (tarda unos segundos) avisa que está consultando, para que no parezca colgado.
  */
 export function OrigenDatos() {
@@ -18,13 +18,14 @@ export function OrigenDatos() {
   if (cargando) {
     return (
       <p role="status" aria-live="polite" className="text-xs text-zinc-500 dark:text-zinc-400">
-        {desdeApi ? "Consultando las ventas en la API… puede tardar unos segundos." : "Cargando ventas…"}
+        {desdeApi ? "Consultando los datos en la API… puede tardar unos segundos." : "Cargando datos…"}
       </p>
     );
   }
   return (
     <p className="text-xs text-zinc-500 dark:text-zinc-400">
-      {desdeApi ? "Ventas desde la API (Neon dw)" : "Datos de ejemplo"} · corte a {nombreMes(fin)}
+      {desdeApi ? "Datos desde la API (Neon dw)" : "Datos de ejemplo"} · ventas con corte a{" "}
+      <strong className="font-medium text-zinc-700 dark:text-zinc-300">{nombreMes(fin)}</strong>
     </p>
   );
 }
