@@ -1,7 +1,7 @@
 """
 Llaves sustitutas deterministas de gold: los primeros 8 bytes del SHA-256 de la llave de negocio,
 como bigint con signo. Una misma tienda, producto o factura tiene siempre la misma llave, sin
-importar en qué corrida o lote llegue (igual que llave_sustituta() en scripts/cargar_dw_provisional.py).
+importar en qué corrida o lote llegue. En Python: int.from_bytes(sha256(llave)[:8], 'big', signed=True).
 """
 from decimal import Decimal
 

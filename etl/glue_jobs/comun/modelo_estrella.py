@@ -6,8 +6,12 @@ Grano de los hechos:
   fact_venta_linea  una fila por línea de factura EMITIDA (las anuladas no son venta)
   fact_pago         una fila por pago de factura emitida
   fact_meta_venta   una fila por tienda y mes
+
+Tablas de referencia para el tablero (no las usan los hechos):
+  dim_festivo         una fila por festivo, con su tipo
+  dim_horario_tienda  una fila por tienda y día de la semana, con el horario vigente
 """
-from pyspark.sql import Column, DataFrame
+from pyspark.sql import Column, DataFrame, Window
 from pyspark.sql import functions as F
 
 from comun.entidades_silver import LLAVE_FACTURA
@@ -60,17 +64,53 @@ def construir_dim_fecha(
     )
 
 
-def construir_dim_tienda(tiendas: DataFrame, zonas: DataFrame) -> DataFrame:
-    """Tienda con su zona comercial, municipio, departamento, región y coordenadas."""
+def construir_dim_tienda(tiendas: DataFrame, zonas: DataFrame, municipios: DataFrame) -> DataFrame:
+    """Tienda con su zona comercial, municipio, departamento, región y coordenadas. Además guarda las
+    coordenadas del casco urbano del municipio (DIVIPOLA), que el mapa del tablero usa cuando ninguna
+    tienda del municipio trae las suyas."""
     nombres_zona = zonas.select("cod_zona", F.col("nombre").alias("nombre_zona"))
-    return tiendas.join(nombres_zona, "cod_zona", "left").select(
-        calcular_llave_sustituta_de_columnas("cod_tienda").alias("tienda_key"),
-        "cod_tienda", "nombre", "formato", "cod_zona", "nombre_zona",
+    coordenadas_municipio = municipios.select(
         "cod_municipio_dane",
-        F.col("nombre_municipio").alias("municipio"),
-        F.col("nombre_departamento").alias("departamento"),
-        "region", "latitud", "longitud", "coordenadas_imputadas",
-        "area_venta_m2", "estado", "fecha_apertura", "fecha_cierre",
+        F.col("latitud").alias("latitud_municipio"),
+        F.col("longitud").alias("longitud_municipio"),
+    )
+    return (
+        tiendas.join(nombres_zona, "cod_zona", "left")
+        .join(coordenadas_municipio, "cod_municipio_dane", "left")
+        .select(
+            calcular_llave_sustituta_de_columnas("cod_tienda").alias("tienda_key"),
+            "cod_tienda", "nombre", "formato", "cod_zona", "nombre_zona",
+            "cod_municipio_dane",
+            F.col("nombre_municipio").alias("municipio"),
+            F.col("nombre_departamento").alias("departamento"),
+            "region", "latitud", "longitud", "coordenadas_imputadas",
+            "latitud_municipio", "longitud_municipio",
+            "area_venta_m2", "estado", "fecha_apertura", "fecha_cierre",
+        )
+    )
+
+
+def construir_dim_festivo(festivos: DataFrame, formato_llave_fecha: str) -> DataFrame:
+    """Una fila por festivo de Colombia (un mismo día puede tener dos, como el 30-jun-2025)."""
+    return festivos.select(
+        calcular_llave_de_fecha_aaaammdd(F.col("fecha"), formato_llave_fecha).alias("fecha_key"),
+        "fecha", "nombre", "tipo",
+    )
+
+
+def construir_dim_horario_tienda(horarios: DataFrame, tiendas: DataFrame) -> DataFrame:
+    """Horario vigente (sin vigente_hasta) de cada tienda y día de la semana. Si una tienda tiene dos
+    horarios abiertos para el mismo día, gana el que empezó a regir más tarde. Solo tiendas que existen."""
+    mas_reciente_primero = Window.partitionBy("cod_tienda", "dia_semana").orderBy(F.col("vigente_desde").desc())
+    return (
+        horarios.filter(F.col("vigente_hasta").isNull())
+        .join(tiendas.select("cod_tienda"), "cod_tienda", "left_semi")
+        .withColumn("orden", F.row_number().over(mas_reciente_primero))
+        .filter(F.col("orden") == 1)
+        .select(
+            calcular_llave_sustituta_de_columnas("cod_tienda").alias("tienda_key"),
+            "dia_semana", "hora_apertura", "hora_cierre", "es_24h", "vigente_desde",
+        )
     )
 
 

@@ -6,7 +6,11 @@ info:
     API de solo lectura que alimenta el tablero de ventas de Ceiba (https://ceiba-tablero.vercel.app).
     Una Lambda en Python lee el modelo estrella de Neon dw con el rol de solo lectura `ceiba_api`
     y devuelve los mismos datos y la misma forma que los archivos de ejemplo de
-    `web/public/data/mock/`, así el tablero solo cambia la URL base (`NEXT_PUBLIC_URL_DATOS`).
+    `web/public/data/mock/`, así el tablero solo cambia la URL base (`NEXT_PUBLIC_URL_API`).
+    Hay un endpoint por archivo. Ninguno recibe parámetros: el tablero filtra en el navegador.
+
+    **Rendimiento:** ventas y pagos se leen de tablas preagregadas (`gold.agg_*`) que el job
+    `job_gold_to_neon` recalcula al final de cada carga, así cada endpoint responde en menos de un segundo.
 
     **Reglas de negocio:** solo facturas emitidas (las anuladas no cuentan); `venta_total` es lo que
     paga el cliente con IVA incluido y `venta_neta` es `venta_total` menos IVA. Montos en pesos
@@ -25,7 +29,13 @@ servers:
         description: Identificador de la API en API Gateway
 tags:
   - name: ventas
-    description: Agregados de venta
+    description: Agregados de venta (leídos de tablas preagregadas en Neon dw)
+  - name: pagos
+    description: Agregados de pagos (leídos de una tabla preagregada en Neon dw)
+  - name: metas
+    description: Metas de venta
+  - name: catalogos
+    description: Tiendas, zonas, canales, medios de pago, festivos y horarios
 paths:
   /ventas/tienda-mes-canal:
     get:
@@ -70,7 +80,344 @@ paths:
           $ref: '#/components/responses/DemasiadasSolicitudes'
         '500':
           $ref: '#/components/responses/ErrorInterno'
+  /ventas/categoria-mes:
+    get:
+      tags: [ventas]
+      operationId: listarVentasCategoriaMes
+      summary: Ventas por categoría y mes
+      description: |
+        Una fila por categoría de producto × mes con venta, con el nombre de su categoría padre.
+        Misma forma que `web/public/data/mock/ventas_categoria_mes.json`.
+      responses:
+        '200':
+          description: Lista ordenada por `cod_categoria` y `mes`.
+          headers:
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/AccessControlAllowOrigin'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VentaCategoriaMes'
+              example:
+                - cod_categoria: C0101
+                  categoria: Arroz y granos
+                  categoria_padre: Despensa
+                  mes: '2025-01'
+                  venta_neta: 14106602
+                  unidades: 2904
+        '429':
+          $ref: '#/components/responses/DemasiadasSolicitudes'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+  /ventas/marca-mes:
+    get:
+      tags: [ventas]
+      operationId: listarVentasMarcaMes
+      summary: Ventas por marca y mes
+      description: |
+        Una fila por marca × mes con venta; `es_marca_propia` permite calcular el % de marca propia.
+        Misma forma que `web/public/data/mock/ventas_marca_mes.json`.
+      responses:
+        '200':
+          description: Lista ordenada por `cod_marca` y `mes`.
+          headers:
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/AccessControlAllowOrigin'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VentaMarcaMes'
+              example:
+                - cod_marca: M0001
+                  marca: Ceiba
+                  es_marca_propia: true
+                  mes: '2025-01'
+                  venta_neta: 43222878
+                  unidades: 4874.02
+        '429':
+          $ref: '#/components/responses/DemasiadasSolicitudes'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+  /ventas/dia-hora:
+    get:
+      tags: [ventas]
+      operationId: listarVentasDiaHora
+      summary: Ventas por formato, día de la semana, hora y festivo
+      description: |
+        Una fila por formato de tienda × día de la semana × hora × festivo (sí o no), sumando todo el
+        periodo con ventas. `dias_calendario` es el número de días de ese tipo entre la primera y la última
+        venta: para comparar días normales con festivos se usa el promedio diario `venta_neta / dias_calendario`.
+        Misma forma que `web/public/data/mock/ventas_dia_hora.json`.
+      responses:
+        '200':
+          description: Lista ordenada por `formato`, `dia_semana`, `hora` y `es_festivo`.
+          headers:
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/AccessControlAllowOrigin'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VentaDiaHora'
+              example:
+                - formato: EXPRESS
+                  dia_semana: 1
+                  hora: 0
+                  es_festivo: false
+                  venta_neta: 1628233
+                  facturas: 18
+                  dias_calendario: 62
+        '429':
+          $ref: '#/components/responses/DemasiadasSolicitudes'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+  /pagos/tienda-mes-medio:
+    get:
+      tags: [pagos]
+      operationId: listarPagosTiendaMesMedio
+      summary: Pagos por tienda, mes y medio de pago
+      description: |
+        Una fila por tienda × mes × medio de pago, con el valor pagado y el número de pagos de facturas
+        emitidas. Misma forma que `web/public/data/mock/pagos_tienda_mes_medio.json`.
+      responses:
+        '200':
+          description: Lista ordenada por `cod_tienda`, `mes` y `cod_medio_pago`.
+          headers:
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/AccessControlAllowOrigin'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PagoTiendaMesMedio'
+              example:
+                - cod_tienda: ACA001
+                  mes: '2025-01'
+                  cod_medio_pago: BDI
+                  valor: 4237433
+                  pagos: 12
+        '429':
+          $ref: '#/components/responses/DemasiadasSolicitudes'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+  /metas/tienda-mes:
+    get:
+      tags: [metas]
+      operationId: listarMetasTiendaMes
+      summary: Meta de venta por tienda y mes
+      description: |
+        Una fila por tienda × mes con meta (todo 2025 y 2026). Solo tiendas que existen: la meta de una
+        tienda desconocida se descarta en silver. Misma forma que `web/public/data/mock/metas_tienda_mes.json`.
+      responses:
+        '200':
+          description: Lista ordenada por `cod_tienda` y `mes`.
+          headers:
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/AccessControlAllowOrigin'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MetaTiendaMes'
+              example:
+                - cod_tienda: BOG001
+                  mes: '2025-01'
+                  meta: 43900000
+        '429':
+          $ref: '#/components/responses/DemasiadasSolicitudes'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+  /tiendas:
+    get:
+      tags: [catalogos]
+      operationId: listarTiendas
+      summary: Tiendas
+      description: |
+        Una fila por tienda, con zona, municipio, departamento, región y coordenadas.
+        Misma forma que `web/public/data/mock/tiendas.json`.
+      responses:
+        '200':
+          description: Lista ordenada por `cod_tienda`.
+          headers:
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/AccessControlAllowOrigin'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Tienda'
+              example:
+                - cod_tienda: ACA001
+                  nombre: Ceiba Súper Villa Nueva
+                  formato: SUPER
+                  cod_zona: ZORI
+                  zona: Llanos y Amazonía
+                  cod_municipio_dane: '50006'
+                  latitud: 3.99
+                  longitud: -73.78
+                  area_venta_m2: 2314.96
+                  estado: A
+                  fecha_apertura: '2014-07-26'
+                  fecha_cierre: null
+                  municipio: Acacías
+                  departamento: Meta
+                  region: Orinoquía
+                  latitud_municipio: 3.987
+                  longitud_municipio: -73.765
+        '429':
+          $ref: '#/components/responses/DemasiadasSolicitudes'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+  /zonas:
+    get:
+      tags: [catalogos]
+      operationId: listarZonas
+      summary: Zonas comerciales
+      description: Zonas que tienen al menos una tienda. Misma forma que `web/public/data/mock/zonas.json`.
+      responses:
+        '200':
+          description: Lista ordenada por `cod_zona`.
+          headers:
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/AccessControlAllowOrigin'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Zona'
+              example:
+                - cod_zona: ZANT
+                  nombre: Antioquia y Chocó
+        '429':
+          $ref: '#/components/responses/DemasiadasSolicitudes'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+  /canales:
+    get:
+      tags: [catalogos]
+      operationId: listarCanales
+      summary: Canales de venta
+      description: Misma forma que `web/public/data/mock/canales.json`.
+      responses:
+        '200':
+          description: Lista ordenada por `cod_canal`.
+          headers:
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/AccessControlAllowOrigin'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Canal'
+              example:
+                - cod_canal: APP
+                  nombre: Aplicación móvil
+                  es_digital: true
+        '429':
+          $ref: '#/components/responses/DemasiadasSolicitudes'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+  /medios-pago:
+    get:
+      tags: [catalogos]
+      operationId: listarMediosPago
+      summary: Medios de pago
+      description: Misma forma que `web/public/data/mock/medios_pago.json`.
+      responses:
+        '200':
+          description: Lista ordenada por `cod_medio_pago`.
+          headers:
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/AccessControlAllowOrigin'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MedioPago'
+              example:
+                - cod_medio_pago: BDI
+                  nombre: Billetera digital
+                  tipo: DIGITAL
+        '429':
+          $ref: '#/components/responses/DemasiadasSolicitudes'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+  /festivos:
+    get:
+      tags: [catalogos]
+      operationId: listarFestivos
+      summary: Festivos de Colombia
+      description: |
+        Una fila por festivo; un mismo día puede tener dos (30 de junio de 2025).
+        Misma forma que `web/public/data/mock/festivos.json`.
+      responses:
+        '200':
+          description: Lista ordenada por `fecha` y `nombre`.
+          headers:
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/AccessControlAllowOrigin'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Festivo'
+              example:
+                - fecha: '2024-01-01'
+                  nombre: Año Nuevo
+                  tipo: Fijo
+        '429':
+          $ref: '#/components/responses/DemasiadasSolicitudes'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+  /horarios-vigentes:
+    get:
+      tags: [catalogos]
+      operationId: listarHorariosVigentes
+      summary: Horario vigente de cada tienda
+      description: |
+        Una fila por tienda × día de la semana con el horario que rige hoy, para "tiendas abiertas ahora".
+        Misma forma que `web/public/data/mock/horarios_vigentes.json`.
+      responses:
+        '200':
+          description: Lista ordenada por `cod_tienda` y `dia_semana`.
+          headers:
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/AccessControlAllowOrigin'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HorarioVigente'
+              example:
+                - cod_tienda: ACA001
+                  dia_semana: 1
+                  hora_apertura: '07:00'
+                  hora_cierre: '21:00'
+                  es_24h: false
+        '429':
+          $ref: '#/components/responses/DemasiadasSolicitudes'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
 components:
+  headers:
+    AccessControlAllowOrigin:
+      description: Solo se envía cuando el origen de la solicitud es el tablero.
+      schema:
+        type: string
+        example: https://ceiba-tablero.vercel.app
   schemas:
     VentaTiendaMesCanal:
       type: object
@@ -110,6 +457,259 @@ components:
           minimum: 0
           description: Suma de cantidades vendidas. Entero, o con hasta 2 decimales por los productos que se venden por peso.
           example: 469.06
+    VentaCategoriaMes:
+      type: object
+      additionalProperties: false
+      required: [cod_categoria, categoria, categoria_padre, mes, venta_neta, unidades]
+      properties:
+        cod_categoria:
+          type: string
+          example: C0101
+        categoria:
+          type: string
+          nullable: true
+          example: Arroz y granos
+        categoria_padre:
+          type: string
+          nullable: true
+          description: Nombre de la categoría de nivel superior.
+          example: Despensa
+        mes:
+          $ref: '#/components/schemas/Mes'
+        venta_neta:
+          $ref: '#/components/schemas/Pesos'
+        unidades:
+          $ref: '#/components/schemas/Unidades'
+    VentaMarcaMes:
+      type: object
+      additionalProperties: false
+      required: [cod_marca, marca, es_marca_propia, mes, venta_neta, unidades]
+      properties:
+        cod_marca:
+          type: string
+          example: M0001
+        marca:
+          type: string
+          nullable: true
+          example: Ceiba
+        es_marca_propia:
+          type: boolean
+          nullable: true
+          description: true si es una marca propia de Ceiba.
+        mes:
+          $ref: '#/components/schemas/Mes'
+        venta_neta:
+          $ref: '#/components/schemas/Pesos'
+        unidades:
+          $ref: '#/components/schemas/Unidades'
+    VentaDiaHora:
+      type: object
+      additionalProperties: false
+      required: [formato, dia_semana, hora, es_festivo, venta_neta, facturas, dias_calendario]
+      properties:
+        formato:
+          type: string
+          nullable: true
+          enum: [SUPER, HIPER, EXPRESS, null]
+          description: Formato de la tienda.
+        dia_semana:
+          $ref: '#/components/schemas/DiaSemana'
+        hora:
+          type: integer
+          minimum: 0
+          maximum: 23
+          description: Hora de la factura en hora de Colombia.
+        es_festivo:
+          type: boolean
+        venta_neta:
+          $ref: '#/components/schemas/Pesos'
+        facturas:
+          type: integer
+          minimum: 0
+          description: Número de facturas emitidas.
+        dias_calendario:
+          type: integer
+          minimum: 1
+          description: Días de ese día de la semana (festivos o no, según `es_festivo`) entre la primera y la última venta.
+    PagoTiendaMesMedio:
+      type: object
+      additionalProperties: false
+      required: [cod_tienda, mes, cod_medio_pago, valor, pagos]
+      properties:
+        cod_tienda:
+          type: string
+          example: ACA001
+        mes:
+          $ref: '#/components/schemas/Mes'
+        cod_medio_pago:
+          type: string
+          description: Medio de pago (ver `/medios-pago`).
+          example: BDI
+        valor:
+          $ref: '#/components/schemas/Pesos'
+        pagos:
+          type: integer
+          minimum: 0
+          description: Número de pagos (una factura puede pagarse con varios medios).
+    MetaTiendaMes:
+      type: object
+      additionalProperties: false
+      required: [cod_tienda, mes, meta]
+      properties:
+        cod_tienda:
+          type: string
+          example: BOG001
+        mes:
+          $ref: '#/components/schemas/Mes'
+        meta:
+          $ref: '#/components/schemas/Pesos'
+    Tienda:
+      type: object
+      additionalProperties: false
+      required: [cod_tienda, nombre, formato, cod_zona, zona, cod_municipio_dane, latitud, longitud, area_venta_m2,
+                 estado, fecha_apertura, fecha_cierre, municipio, departamento, region, latitud_municipio,
+                 longitud_municipio]
+      properties:
+        cod_tienda:
+          type: string
+        nombre:
+          type: string
+        formato:
+          type: string
+          enum: [SUPER, HIPER, EXPRESS]
+        cod_zona:
+          type: string
+        zona:
+          type: string
+          description: Nombre de la zona comercial.
+        cod_municipio_dane:
+          type: string
+          pattern: '^\d{5}$'
+          description: Código DANE del municipio, con cero inicial.
+        latitud:
+          type: number
+          nullable: true
+          description: Coordenadas propias de la tienda; null si no las trae.
+        longitud:
+          type: number
+          nullable: true
+        area_venta_m2:
+          type: number
+          nullable: true
+        estado:
+          type: string
+          enum: [A, C, R]
+          description: A activa, C cerrada, R en remodelación.
+        fecha_apertura:
+          type: string
+          format: date
+          nullable: true
+        fecha_cierre:
+          type: string
+          format: date
+          nullable: true
+        municipio:
+          type: string
+          nullable: true
+        departamento:
+          type: string
+          nullable: true
+        region:
+          type: string
+          nullable: true
+        latitud_municipio:
+          type: number
+          nullable: true
+          description: Casco urbano del municipio según DIVIPOLA; el mapa lo usa si ninguna tienda del municipio trae coordenadas.
+        longitud_municipio:
+          type: number
+          nullable: true
+    Zona:
+      type: object
+      additionalProperties: false
+      required: [cod_zona, nombre]
+      properties:
+        cod_zona:
+          type: string
+        nombre:
+          type: string
+    Canal:
+      type: object
+      additionalProperties: false
+      required: [cod_canal, nombre, es_digital]
+      properties:
+        cod_canal:
+          type: string
+          enum: [APP, DOM, ECO, TIE]
+        nombre:
+          type: string
+        es_digital:
+          type: boolean
+    MedioPago:
+      type: object
+      additionalProperties: false
+      required: [cod_medio_pago, nombre, tipo]
+      properties:
+        cod_medio_pago:
+          type: string
+        nombre:
+          type: string
+        tipo:
+          type: string
+          description: EFECTIVO, TARJETA, DIGITAL o BONO.
+    Festivo:
+      type: object
+      additionalProperties: false
+      required: [fecha, nombre, tipo]
+      properties:
+        fecha:
+          type: string
+          format: date
+        nombre:
+          type: string
+        tipo:
+          type: string
+          nullable: true
+          example: Fijo
+    HorarioVigente:
+      type: object
+      additionalProperties: false
+      required: [cod_tienda, dia_semana, hora_apertura, hora_cierre, es_24h]
+      properties:
+        cod_tienda:
+          type: string
+        dia_semana:
+          $ref: '#/components/schemas/DiaSemana'
+        hora_apertura:
+          type: string
+          nullable: true
+          pattern: '^\d{2}:\d{2}$'
+          description: HH:MM en hora de Colombia; null si la tienda no abre ese día o es 24 h.
+        hora_cierre:
+          type: string
+          nullable: true
+          pattern: '^\d{2}:\d{2}$'
+        es_24h:
+          type: boolean
+          nullable: true
+    Mes:
+      type: string
+      pattern: '^\d{4}-(0[1-9]|1[0-2])$'
+      description: Mes en formato `AAAA-MM`, en hora de Colombia.
+      example: '2025-01'
+    Pesos:
+      type: integer
+      format: int64
+      description: Monto en pesos colombianos, sin centavos.
+    Unidades:
+      type: number
+      minimum: 0
+      description: Suma de cantidades vendidas. Entero, o con hasta 2 decimales por los productos que se venden por peso.
+    DiaSemana:
+      type: integer
+      minimum: 1
+      maximum: 7
+      description: 1 = lunes … 7 = domingo.
     Error:
       type: object
       required: [error]
