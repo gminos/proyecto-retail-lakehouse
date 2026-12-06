@@ -2,6 +2,10 @@
 
 uv run --no-project --with pytest pytest etl/tests
 """
+import re
+from pathlib import Path
+
+from comun.agregados_neon import AGREGADOS, construir_sentencias_para_refrescar_agregados
 from comun.formato_csv import (
     CODIFICACION_LATIN1,
     CODIFICACION_UTF8,
@@ -99,6 +103,25 @@ def test_borrado_de_meses_que_ya_no_estan():
     )
     # Sin meses en gold se borra todo (ningún AAAAMM es 0)
     assert construir_sql_borrar_meses_que_ya_no_estan("gold", "fact_pago", []).endswith("not in (0)")
+
+
+def test_refresco_de_agregados_borra_e_inserta_cada_tabla():
+    sentencias = construir_sentencias_para_refrescar_agregados("gold")
+    assert len(sentencias) == 2 * len(AGREGADOS)
+    for (tabla, definicion), borrar, insertar in zip(AGREGADOS.items(), sentencias[::2], sentencias[1::2]):
+        assert borrar == f"delete from gold.{tabla}"
+        assert insertar.startswith(f"insert into gold.{tabla} ({', '.join(definicion['columnas'])}) ")
+        assert "{esquema}" not in insertar and "\n" not in insertar
+
+
+def test_agregados_tienen_las_columnas_del_esquema_de_neon():
+    """Las columnas del INSERT deben existir, en el mismo orden, en el CREATE TABLE del esquema."""
+    esquema = (Path(__file__).resolve().parents[1] / "sql/neon_dw_esquema.sql").read_text(encoding="utf-8")
+    for tabla, definicion in AGREGADOS.items():
+        cuerpo = re.search(rf"create table if not exists gold\.{tabla} \((.*?)\n\);", esquema, re.DOTALL)
+        assert cuerpo, f"falta gold.{tabla} en neon_dw_esquema.sql"
+        columnas = [linea.split()[0] for linea in cuerpo.group(1).strip().splitlines() if not linea.strip().startswith("--")]
+        assert columnas == definicion["columnas"]
 
 
 def test_separar_listas_de_parametros():

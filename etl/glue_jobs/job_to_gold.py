@@ -10,10 +10,13 @@ Modelo (las funciones que lo construyen están en comun/modelo_estrella.py):
     fact_meta_venta   una fila por tienda y mes
   Dimensiones (desnormalizadas)
     dim_fecha         generada aquí, con los festivos de Colombia
-    dim_tienda        con zona, municipio, departamento, región y coordenadas
+    dim_tienda        con zona, municipio, departamento, región y coordenadas (propias y del municipio)
     dim_producto      con categoría, categoría padre y marca
     dim_cliente       sin datos personales: el documento queda solo como hash; incluye "consumidor final"
     dim_canal, dim_medio_pago
+  Referencia para el tablero
+    dim_festivo         una fila por festivo, con su tipo
+    dim_horario_tienda  horario vigente de cada tienda y día de la semana
 
 Llaves sustitutas deterministas (comun/llaves_sustitutas.py): una misma tienda, producto o factura
 tiene siempre la misma llave, sin importar en qué corrida o lote llegue.
@@ -52,6 +55,8 @@ from comun.modelo_estrella import (
     construir_dim_canal,
     construir_dim_cliente,
     construir_dim_fecha,
+    construir_dim_festivo,
+    construir_dim_horario_tienda,
     construir_dim_medio_pago,
     construir_dim_producto,
     construir_dim_tienda,
@@ -132,8 +137,18 @@ DIMENSIONES = {
         ["fecha_key"],
     ),
     "dim_tienda": (
-        lambda: construir_dim_tienda(leer_tabla_silver("tienda"), leer_tabla_silver("zona_comercial")),
+        lambda: construir_dim_tienda(
+            leer_tabla_silver("tienda"), leer_tabla_silver("zona_comercial"), leer_tabla_silver("divipola_geografia")
+        ),
         ["tienda_key"],
+    ),
+    "dim_festivo": (
+        lambda: construir_dim_festivo(leer_tabla_silver("festivos_colombia"), FORMATO_LLAVE_FECHA),
+        ["fecha", "nombre"],
+    ),
+    "dim_horario_tienda": (
+        lambda: construir_dim_horario_tienda(leer_tabla_silver("horario_tienda"), leer_tabla_silver("tienda")),
+        ["tienda_key", "dia_semana"],
     ),
     "dim_canal": (lambda: construir_dim_canal(leer_tabla_silver("canal_venta")), ["canal_key"]),
     "dim_medio_pago": (lambda: construir_dim_medio_pago(leer_tabla_silver("medio_pago")), ["medio_pago_key"]),
