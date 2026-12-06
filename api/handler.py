@@ -1,8 +1,19 @@
 """
 Lambda de la API del tablero Ceiba (detrás de API Gateway HTTP API, payload 2.0).
 
-Endpoints:
-  GET /ventas/tienda-mes-canal   misma forma que web/public/data/mock/ventas_tienda_mes_canal.json
+Endpoints (consultas.ENDPOINTS): uno por archivo de web/public/data/mock/, con la misma forma.
+  GET /ventas/tienda-mes-canal   ventas_tienda_mes_canal.json
+  GET /ventas/categoria-mes      ventas_categoria_mes.json
+  GET /ventas/marca-mes          ventas_marca_mes.json
+  GET /ventas/dia-hora           ventas_dia_hora.json
+  GET /pagos/tienda-mes-medio    pagos_tienda_mes_medio.json
+  GET /metas/tienda-mes          metas_tienda_mes.json
+  GET /tiendas                   tiendas.json
+  GET /zonas                     zonas.json
+  GET /canales                   canales.json
+  GET /medios-pago               medios_pago.json
+  GET /festivos                  festivos.json
+  GET /horarios-vigentes         horarios_vigentes.json
 
 Variables de entorno:
   NEON_DW_SECRET_NAME   secreto con la conexión de solo lectura (por defecto ceiba/neon-dw-api)
@@ -15,6 +26,7 @@ CORS y throttling se configuran en API Gateway (#33).
 import json
 import logging
 import os
+from functools import partial
 
 import psycopg
 
@@ -27,9 +39,8 @@ logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 ENCABEZADOS_JSON = {"Content-Type": "application/json; charset=utf-8"}
 MENSAJE_ERROR_INTERNO = "Error interno del servidor"
 
-RUTAS = {
-    ("GET", "/ventas/tienda-mes-canal"): consultas.ventas_tienda_mes_canal,
-}
+# (método, ruta) -> función que recibe la conexión y devuelve las filas
+RUTAS = {("GET", ruta): partial(consultas.consultar, endpoint.sql) for ruta, endpoint in consultas.ENDPOINTS.items()}
 
 
 def respuesta_json(codigo_estado: int, cuerpo) -> dict:

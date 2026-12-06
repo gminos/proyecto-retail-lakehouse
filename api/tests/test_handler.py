@@ -4,7 +4,9 @@ Pruebas unitarias de la Lambda, sin base de datos ni AWS.
   uv run --no-project --with "psycopg[binary]" --with boto3 --with pytest pytest api/tests -q
 """
 import json
+import re
 import sys
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -16,6 +18,8 @@ import conexion_dw  # noqa: E402
 import consultas  # noqa: E402
 import handler  # noqa: E402
 
+RAIZ = Path(__file__).resolve().parents[2]
+CARPETA_MOCK = RAIZ / "web/public/data/mock"
 CAMPOS_DEL_MOCK = ["cod_tienda", "mes", "cod_canal", "venta_total", "venta_neta", "facturas", "unidades"]
 
 
@@ -24,8 +28,8 @@ def evento(metodo: str, ruta: str) -> dict:
 
 
 class CursorFalso:
-    def __init__(self, filas):
-        self.filas = filas
+    def __init__(self, conexion):
+        self.conexion = conexion
 
     def __enter__(self):
         return self
@@ -34,18 +38,21 @@ class CursorFalso:
         return False
 
     def execute(self, sql):
-        pass
+        self.conexion.sql_ejecutado.append(sql)
 
     def fetchall(self):
-        return self.filas
+        return self.conexion.filas
 
 
 class ConexionFalsa:
+    """Devuelve siempre las mismas filas y anota el SQL que se le pidió."""
+
     def __init__(self, filas):
         self.filas = filas
+        self.sql_ejecutado = []
 
     def cursor(self):
-        return CursorFalso(self.filas)
+        return CursorFalso(self)
 
 
 @pytest.fixture
@@ -71,9 +78,58 @@ def test_ventas_tienda_mes_canal_devuelve_la_forma_del_mock(monkeypatch, filas_d
 
 
 def test_los_campos_coinciden_con_el_archivo_mock():
-    ruta_mock = Path(__file__).resolve().parents[2] / "web/public/data/mock/ventas_tienda_mes_canal.json"
-    primera_fila_mock = json.loads(ruta_mock.read_text(encoding="utf-8"))[0]
+    primera_fila_mock = json.loads((CARPETA_MOCK / "ventas_tienda_mes_canal.json").read_text(encoding="utf-8"))[0]
     assert list(primera_fila_mock) == CAMPOS_DEL_MOCK
+
+
+def test_hay_un_endpoint_por_cada_archivo_mock():
+    archivos_mock = {ruta.stem for ruta in CARPETA_MOCK.glob("*.json")}
+    archivos_con_endpoint = [endpoint.archivo_mock for endpoint in consultas.ENDPOINTS.values()]
+    assert sorted(archivos_con_endpoint) == sorted(archivos_mock)
+
+
+@pytest.mark.parametrize("ruta", list(consultas.ENDPOINTS))
+def test_cada_ruta_corre_su_consulta(monkeypatch, ruta):
+    conexion = ConexionFalsa([])
+    monkeypatch.setattr(conexion_dw, "obtener_conexion", lambda: conexion)
+
+    respuesta = handler.lambda_handler(evento("GET", ruta), None)
+
+    assert respuesta["statusCode"] == 200
+    assert json.loads(respuesta["body"]) == []
+    assert conexion.sql_ejecutado == [consultas.ENDPOINTS[ruta].sql]
+
+
+@pytest.mark.parametrize("ruta", list(consultas.ENDPOINTS))
+def test_ventas_y_pagos_leen_las_tablas_preagregadas(ruta):
+    sql = consultas.ENDPOINTS[ruta].sql
+    if ruta.startswith(("/ventas/", "/pagos/")):
+        assert "gold.agg_" in sql
+    assert "fact_venta_linea" not in sql and "fact_pago" not in sql
+
+
+def test_las_rutas_de_terraform_son_las_de_la_lambda():
+    modulo_api = (RAIZ / "infra/modules/api/main.tf").read_text(encoding="utf-8")
+    rutas_terraform = re.findall(r'"GET (/[^"]+)"', modulo_api)
+    assert sorted(rutas_terraform) == sorted(consultas.ENDPOINTS)
+
+
+def test_cada_ruta_esta_documentada_en_openapi():
+    openapi = (RAIZ / "docs/openapi.yaml").read_text(encoding="utf-8")
+    rutas_documentadas = re.findall(r"^  (/[\w/-]+):$", openapi, flags=re.MULTILINE)
+    assert sorted(rutas_documentadas) == sorted(consultas.ENDPOINTS)
+
+
+def test_conversion_al_formato_del_mock():
+    assert consultas.a_tipo_json("valor", Decimal("4237433.49")) == 4237433
+    assert consultas.a_tipo_json("meta", Decimal("43900000.00")) == 43900000
+    assert consultas.a_tipo_json("latitud_municipio", Decimal("3.987000")) == 3.987
+    assert consultas.a_tipo_json("area_venta_m2", Decimal("2314.96")) == 2314.96
+    assert consultas.a_tipo_json("unidades", Decimal("4874.020")) == 4874.02
+    assert consultas.a_tipo_json("fecha_apertura", date(2014, 7, 26)) == "2014-07-26"
+    assert consultas.a_tipo_json("hora_apertura", "07:00") == "07:00"
+    assert consultas.a_tipo_json("es_festivo", False) is False
+    assert consultas.a_tipo_json("fecha_cierre", None) is None
 
 
 def test_ruta_desconocida_responde_404(monkeypatch):
@@ -96,7 +152,7 @@ def test_barra_final_en_la_ruta_se_acepta(monkeypatch, filas_de_postgres):
 
 
 def test_error_de_base_responde_500_sin_detalles(monkeypatch):
-    detalle_secreto = 'relation "gold.fact_venta_linea" does not exist en ep-secreto.neon.tech'
+    detalle_secreto = 'relation "gold.agg_ventas_tienda_mes_canal" does not exist en ep-secreto.neon.tech'
 
     def consulta_que_falla(conexion):
         raise psycopg.errors.UndefinedTable(detalle_secreto)
@@ -113,12 +169,13 @@ def test_error_de_base_responde_500_sin_detalles(monkeypatch):
 
 def test_conexion_caida_se_reintenta_una_vez(monkeypatch, filas_de_postgres):
     intentos = []
+    consulta_real = handler.RUTAS[("GET", "/ventas/tienda-mes-canal")]
 
     def consulta_que_falla_la_primera_vez(conexion):
         intentos.append(1)
         if len(intentos) == 1:
             raise psycopg.OperationalError("server closed the connection unexpectedly")
-        return consultas.ventas_tienda_mes_canal(conexion)
+        return consulta_real(conexion)
 
     monkeypatch.setitem(handler.RUTAS, ("GET", "/ventas/tienda-mes-canal"), consulta_que_falla_la_primera_vez)
     monkeypatch.setattr(conexion_dw, "obtener_conexion", lambda: ConexionFalsa(filas_de_postgres))
