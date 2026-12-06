@@ -16,7 +16,9 @@ export function MatrizDepartamentoMes({ matriz }: MatrizDepartamentoMesProps) {
   return (
     // La tabla tiene su propio scroll horizontal para no desbordar la página en el celular.
     // `relative`: los textos sr-only de las celdas (position: absolute) quedan dentro de este scroll.
-    <div className="relative max-h-[32rem] overflow-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+    // `isolate`: los z-index del encabezado y la columna fijos solo cuentan dentro de la tabla; sin él,
+    // al bajar por la página quedaban encima de la barra de filtros (lg:z-10, en app/page.tsx).
+    <div className="relative isolate max-h-[32rem] overflow-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
       <table className="w-max border-collapse text-xs">
         <caption className="sr-only">Venta neta por departamento y mes</caption>
         <thead className="sticky top-0 z-20 bg-white dark:bg-zinc-950">
