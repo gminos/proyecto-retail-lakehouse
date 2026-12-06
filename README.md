@@ -7,7 +7,7 @@ una cadena ficticia de 150 tiendas en 62 municipios de Colombia.
 Neon (modelo estrella) → API Gateway + Lambda → tablero web (Next.js en Vercel).
 Orquestación con Step Functions e infraestructura con Terraform.
 
-**Tablero:** https://ceiba-tablero.vercel.app (ventas desde la API sobre Neon dw, con corte a agosto de 2026).
+**Tablero:** https://ceiba-tablero.vercel.app (todas las secciones desde la API sobre Neon dw; bajo el título se ve hasta qué mes llegan las ventas).
 
 ![Tablero de ventas de Ceiba: KPIs, filtros y ranking de tiendas](docs/img/tablero.png)
 
@@ -80,10 +80,9 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
    Código, pruebas, despliegue y comprobaciones de CORS y throttling en `api/README.md`.
 11. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
    regeneran desde Neon con `scripts/generar_mock.py`.
-   **Datos desde la API:** con `NEXT_PUBLIC_URL_API=<api_url>` (sin la ruta), los archivos que ya tienen endpoint
-   (`ENDPOINTS_API` en `web/src/lib/datos/config.ts`; hoy `ventas_tienda_mes_canal` → `/ventas/tienda-mes-canal`;
-   la API ya tiene un endpoint por cada archivo, ver `api/README.md`)
-   se piden a la API y el resto sigue saliendo del mock. La API solo acepta por CORS a
+   **Datos desde la API:** con `NEXT_PUBLIC_URL_API=<api_url>` (sin la ruta), los 12 archivos del tablero se piden
+   a la API, cada uno a su endpoint (`ENDPOINTS_API` en `web/src/lib/datos/config.ts`, ver `api/README.md`).
+   La API solo acepta por CORS a
    `https://ceiba-tablero.vercel.app`, así que la variable va **solo en el entorno Production de Vercel**; en local y
    en las vistas previas se deja sin definir y el tablero usa el mock. El último mes del filtro de periodo sale de las
    ventas cargadas, así que los lotes nuevos aparecen solos.

@@ -1,9 +1,13 @@
-const pesosCompacto = new Intl.NumberFormat("es-CO", {
-  style: "currency",
-  currency: "COP",
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
+const numeroCompacto = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 1 });
+
+// Escalas en español de Colombia. No se usa notation: "compact" de Intl porque mezcla escalas
+// ("$3012,4 M" pero "$93,9 mil M") y para billones escribe "B", que se confunde con el inglés.
+const ESCALAS: [number, string][] = [
+  [1e12, "billones"],
+  [1e9, "mil M"],
+  [1e6, "M"],
+  [1e3, "mil"],
+];
 
 const pesos = new Intl.NumberFormat("es-CO", {
   style: "currency",
@@ -11,9 +15,15 @@ const pesos = new Intl.NumberFormat("es-CO", {
   maximumFractionDigits: 0,
 });
 
-/** $ 1,2 mil M */
+/** 3.012.400.000 → "$3 mil M"; 2.500.000 → "$2,5 M"; 15.300 → "$15,3 mil" */
 export function formatoPesosCompacto(valor: number): string {
-  return pesosCompacto.format(valor);
+  const signo = valor < 0 ? "-" : "";
+  const absoluto = Math.abs(valor);
+  for (const [base, sufijo] of ESCALAS) {
+    // Desde 0,99995 de la escala: en la escala de abajo redondearía a "1000" (999.960 → "$1 M", no "$1000 mil")
+    if (absoluto >= base * 0.99995) return `${signo}$${numeroCompacto.format(absoluto / base)} ${sufijo}`;
+  }
+  return `${signo}$${numeroCompacto.format(Math.round(absoluto))}`;
 }
 
 /** $ 1.234.567 */

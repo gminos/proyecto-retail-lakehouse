@@ -11,20 +11,30 @@ export const URL_BASE_DATOS = process.env.NEXT_PUBLIC_URL_DATOS ?? "/data/mock";
 export const URL_API = process.env.NEXT_PUBLIC_URL_API?.trim().replace(/\/+$/, "") || null;
 
 /**
- * Archivos que ya tienen endpoint en la API, con la misma forma que el JSON del mock.
- * Los que no están aquí siguen saliendo del mock hasta que tengan el suyo.
+ * Endpoint de la API para cada archivo del tablero, con la misma forma que el JSON del mock
+ * (`api/consultas.py`, `docs/openapi.yaml`). Con `NEXT_PUBLIC_URL_API` definida, todo sale de la API.
  */
-export const ENDPOINTS_API: Partial<Record<NombreArchivo, string>> = {
+export const ENDPOINTS_API: Record<NombreArchivo, string> = {
   ventas_tienda_mes_canal: "/ventas/tienda-mes-canal",
+  ventas_categoria_mes: "/ventas/categoria-mes",
+  ventas_marca_mes: "/ventas/marca-mes",
+  ventas_dia_hora: "/ventas/dia-hora",
+  pagos_tienda_mes_medio: "/pagos/tienda-mes-medio",
+  metas_tienda_mes: "/metas/tienda-mes",
+  tiendas: "/tiendas",
+  zonas: "/zonas",
+  canales: "/canales",
+  medios_pago: "/medios-pago",
+  festivos: "/festivos",
+  horarios_vigentes: "/horarios-vigentes",
 };
 
 /** true si el archivo se pide a la API y no al mock. */
 export function vieneDeApi(archivo: NombreArchivo): boolean {
-  return URL_API !== null && ENDPOINTS_API[archivo] !== undefined;
+  return URL_API !== null && archivo in ENDPOINTS_API;
 }
 
 export function urlArchivo(archivo: NombreArchivo): string {
-  const endpoint = ENDPOINTS_API[archivo];
-  if (URL_API && endpoint) return `${URL_API}${endpoint}`;
+  if (URL_API) return `${URL_API}${ENDPOINTS_API[archivo]}`;
   return `${URL_BASE_DATOS}/${archivo}.json`;
 }
