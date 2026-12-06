@@ -20,7 +20,7 @@ etl/glue_jobs/    Jobs PySpark de Glue (job_extract_neon, job_to_bronze, job_to_
 etl/glue_jobs/comun/  Funciones compartidas por los jobs (limpieza, entidades de silver, modelo estrella, Neon...)
 etl/tests/        Pruebas con pytest de comun/ (las de Spark se saltan si no hay PySpark)
 etl/sql/         Esquema de la estrella en Neon dw y rol de carga ceiba_cargador
-api/              Lambda de la API (GET /ventas/tienda-mes-canal) sobre Neon dw, ver api/README.md
+api/              Lambda de la API (un endpoint por archivo del mock) sobre Neon dw, ver api/README.md
 scripts/          Restore de Neon, conversión de catálogos .xlsx, carga full, pipeline, lote de prueba regional, datos de ejemplo del tablero
 docs/             Consultas de validación en Athena y contrato de la API (openapi.yaml)
 web/              Tablero Next.js (desplegado en Vercel con Root Directory = web)
@@ -81,7 +81,8 @@ web/              Tablero Next.js (desplegado en Vercel con Root Directory = web
 11. Tablero en local: `cd web && npm ci && npm run dev`. Los datos de ejemplo de `web/public/data/mock/` se
    regeneran desde Neon con `scripts/generar_mock.py`.
    **Datos desde la API:** con `NEXT_PUBLIC_URL_API=<api_url>` (sin la ruta), los archivos que ya tienen endpoint
-   (`ENDPOINTS_API` en `web/src/lib/datos/config.ts`; hoy `ventas_tienda_mes_canal` → `/ventas/tienda-mes-canal`)
+   (`ENDPOINTS_API` en `web/src/lib/datos/config.ts`; hoy `ventas_tienda_mes_canal` → `/ventas/tienda-mes-canal`;
+   la API ya tiene un endpoint por cada archivo, ver `api/README.md`)
    se piden a la API y el resto sigue saliendo del mock. La API solo acepta por CORS a
    `https://ceiba-tablero.vercel.app`, así que la variable va **solo en el entorno Production de Vercel**; en local y
    en las vistas previas se deja sin definir y el tablero usa el mock. El último mes del filtro de periodo sale de las
@@ -173,8 +174,9 @@ meta de $38.600.000 para septiembre de 2026; hasta ahora estaba en la cuarentena
     venta), `fact_pago` (una fila por pago de factura emitida) y `fact_meta_venta` (tienda × mes). Los dos primeros
     van particionados por `anio` / `mes` en hora de Colombia.
   - Dimensiones desnormalizadas: `dim_fecha` (generada, con festivos, día ISO y fin de semana), `dim_tienda` (zona,
-    municipio, departamento, región y coordenadas), `dim_producto` (categoría, categoría padre y marca), `dim_cliente`,
-    `dim_canal` y `dim_medio_pago`.
+    municipio, departamento, región, coordenadas propias y del casco urbano del municipio), `dim_producto` (categoría,
+    categoría padre y marca), `dim_cliente`, `dim_canal` y `dim_medio_pago`. Para el tablero, además, `dim_festivo`
+    (una fila por festivo, con su tipo) y `dim_horario_tienda` (horario vigente por tienda y día de la semana).
   - `dim_cliente` no tiene nombres, correo, celular ni fecha de nacimiento: el documento queda solo como SHA-256
     (`documento_hash`) y la edad como rango. Las facturas sin cliente apuntan a la fila "consumidor final".
   - Llaves sustitutas deterministas: los primeros 8 bytes del SHA-256 de la llave de negocio como `bigint`. La misma
@@ -184,6 +186,9 @@ meta de $38.600.000 para septiembre de 2026; hasta ahora estaba en la cuarentena
   `INSERT ... ON CONFLICT DO UPDATE ... WHERE ... IS DISTINCT FROM` (solo toca las filas que cambiaron) y borra los
   hechos que ya no están en gold (una factura anulada después deja de ser venta). Los hechos se cargan un mes a la
   vez, para que la tabla de paso nunca tenga más de un mes en el plan gratuito de Neon. Las dimensiones no se borran.
+  Al final recalcula, en una transacción, las tablas preagregadas `gold.agg_*` que lee la API (ventas por tienda,
+  mes y canal; por categoría; por marca; por día y hora; y pagos por medio), así cada endpoint responde en menos
+  de un segundo en lugar de agrupar los hechos en cada consulta.
   Roles en Neon dw: el dueño crea el esquema (`etl/sql/neon_dw_esquema.sql`), `ceiba_cargador` solo lee y escribe
   filas de gold, y `ceiba_api` solo lee gold. Cada uno tiene su secreto (`ceiba/neon-dw`, `ceiba/neon-dw-api`).
 

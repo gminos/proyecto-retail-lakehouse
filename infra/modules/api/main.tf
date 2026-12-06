@@ -22,8 +22,22 @@ variable "paquete_lambda" {
 
 locals {
   nombre_funcion = "${var.project}-api"
-  # Rutas de la API: "MÉTODO /ruta". Cada una llega a la misma Lambda, que decide qué consulta correr.
-  rutas = toset(["GET /ventas/tienda-mes-canal"])
+  # Rutas de la API: "MÉTODO /ruta". Cada una llega a la misma Lambda, que decide qué consulta correr
+  # (api/consultas.py, ENDPOINTS). Una por archivo de web/public/data/mock/.
+  rutas = toset([
+    "GET /ventas/tienda-mes-canal",
+    "GET /ventas/categoria-mes",
+    "GET /ventas/marca-mes",
+    "GET /ventas/dia-hora",
+    "GET /pagos/tienda-mes-medio",
+    "GET /metas/tienda-mes",
+    "GET /tiendas",
+    "GET /zonas",
+    "GET /canales",
+    "GET /medios-pago",
+    "GET /festivos",
+    "GET /horarios-vigentes",
+  ])
 }
 
 # ---------- Secreto de Neon dw ----------
@@ -94,7 +108,7 @@ resource "aws_lambda_function" "api" {
   filename         = var.paquete_lambda
   source_code_hash = filebase64sha256(var.paquete_lambda)
   timeout          = 30
-  memory_size      = 512 # la respuesta de ventas por tienda, mes y canal pesa ~1,3 MB
+  memory_size      = 512 # la respuesta más grande (pagos por tienda, mes y medio) pesa ~1,6 MB
 
   environment {
     variables = {
